@@ -465,6 +465,31 @@
  .footer { font-size: 0.8rem; }
  .toggle input:checked + label .kbd-hint { color: inherit; border-color: currentColor; opacity: 0.85; }
  .footer-tag { font-family: var(--f-display); font-weight: 800; font-size: 1.05rem; color: var(--accent); margin-bottom: 4px; }
+ /* ===== Scan invoice (v1.12) ===== */
+ .scan-row { margin-bottom: 12px; }
+ .scan-btn { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px; font-size: 1.02rem; font-weight: 800; background: var(--accentSoft); color: var(--accent); border: 2px dashed var(--accent); border-radius: 12px; }
+ .scan-btn .ico { width: 24px; height: 24px; }
+ .scan-btn.busy { opacity: 0.75; border-style: solid; }
+ .scan-btn.busy .ico { animation: spin 1.2s linear infinite; }
+ .invoice-review { background: var(--accentSoft); border-radius: 12px; padding: 14px; margin-bottom: 14px; color: var(--text); font-size: 0.95rem; }
+ .ir-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+ .ir-title { font-family: var(--f-display); font-weight: 800; font-size: 1.15rem; color: var(--accent); }
+ .ir-discard { width: auto; min-height: 36px; padding: 6px 12px; background: var(--card); color: var(--expense); border: 1px solid var(--expense); font-size: 0.88rem; }
+ .ir-who { font-weight: 700; margin: 4px 0 10px; overflow-wrap: anywhere; }
+ .ir-lines { background: var(--card); border-radius: 10px; padding: 4px 12px; }
+ .ir-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+ .ir-row:last-child { border-bottom: 0; }
+ .ir-label { min-width: 0; overflow-wrap: anywhere; font-size: 0.9rem; }
+ .ir-amt { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+ .ir-total .ir-label, .ir-total .ir-amt { font-weight: 900; font-size: 1.02rem; }
+ .ir-pill { display: inline-block; margin-left: 4px; padding: 2px 7px; border-radius: 6px; font-size: 0.74rem; font-weight: 800; white-space: nowrap; }
+ .ir-pill.yes { background: var(--accent); color: #fff; }
+ .ir-pill.no { background: var(--input); color: var(--muted); border: 1px solid var(--border); }
+ html.dark .ir-pill.yes { color: #101410; }
+ .ir-saved { margin-top: 10px; font-size: 0.95rem; }
+ .ir-warn { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--pendingSoft); color: var(--text); border-left: 4px solid var(--pending); font-size: 0.9rem; font-weight: 700; }
+ .ir-attach { margin-top: 8px; color: var(--muted); font-size: 0.86rem; font-weight: 700; }
+ [hidden] { display: none !important; }
 </style>
 </head>
 <body>
@@ -556,6 +581,11 @@
 <div class="desktop-cols">
 <div class="col-form">
 <div class="card entry-form-card">
+ <div class="scan-row">
+   <button type="button" class="scan-btn" id="scanBtn" onclick="pickInvoice()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4"/><path d="M9.5 12h6M9.5 15.5h6"/><path d="M3.5 7V4.5a1 1 0 0 1 1-1H6M3.5 17v2.5a1 1 0 0 0 1 1H6"/></svg><span id="scanLabel">Scan invoice or receipt</span></button>
+   <input type="file" id="invoiceFile" accept="application/pdf,image/*" hidden onchange="invoiceChosen(this)">
+ </div>
+ <div class="invoice-review" id="invoiceReview" hidden></div>
  <div class="toggle">
    <input type="radio" name="type" id="tExp" value="expense" checked onchange="toggleForm()"><label for="tExp">Expense <span class="kbd-hint">E</span></label>
    <input type="radio" name="type" id="tInc" value="income" onchange="toggleForm()"><label for="tInc">Income <span class="kbd-hint">I</span></label>
@@ -582,8 +612,12 @@
      </div>
      <div class="field-group">
        <label class="field-label" for="expGst">GST</label>
-       <select id="expGst" onchange="calcGst()"><option value="yes">GST charged (5%)</option><option value="no">No GST</option></select>
+       <select id="expGst" onchange="calcGst()"><option value="yes">GST charged (5%)</option><option value="no">No GST</option><option value="exact">Exact amount</option></select>
      </div>
+   </div>
+   <div class="field-group" id="expGstExactWrap" hidden>
+     <label class="field-label" for="expGstExact">Claimable GST/HST</label>
+     <div class="symbol-input"><span class="symbol-prefix">$</span><input id="expGstExact" type="number" step="0.01" min="0" placeholder="0.00" inputmode="decimal" oninput="calcGst()"></div>
    </div>
    <div class="gst-info">GST: $<span id="gstAmt">0.00</span> · Total: $<span id="totalAmt">0.00</span></div>
    <div class="row pay-row">
@@ -744,7 +778,7 @@ function updateDots() { document.querySelectorAll("#pinDots .dot").forEach((d, i
 document.addEventListener("keydown", e => { if (pinLocked) return; if (document.getElementById("pin-screen").style.display === "none") return; if (e.key >= "0" && e.key <= "9") pinKey(parseInt(e.key)); else if (e.key === "Backspace") pinDel(); });
 const $ = id => document.getElementById(id);
 // Bump these when you ship. CI checks ORDER_VERSION matches create-order.html.
-const APP_VERSION = "v1.11.0";
+const APP_VERSION = "v1.12.0";
 const ORDER_VERSION = "v1.8.0";
 $("footerVersion").textContent = APP_VERSION;
 const API = "https://script.google.com/macros/s/AKfycbyTeqbHXcfc1aOKpZd3dFzbjQrKcKjhF2UjEDa0jhIp8dz7IEYQY9ZtDVmuEGMY6Qr0/exec";
@@ -814,7 +848,8 @@ function wait(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 async function apiFetch(payload, options) {
  options = options || {};
  let lastErr;
- for (let attempt = 0; attempt <= API_RETRY_DELAYS.length; attempt++) {
+ const maxAttempt = options.retries ?? API_RETRY_DELAYS.length;
+ for (let attempt = 0; attempt <= maxAttempt; attempt++) {
    const controller = new AbortController();
    const timer = setTimeout(() => controller.abort(), options.timeout || API_TIMEOUT_MS);
    try {
@@ -826,12 +861,12 @@ async function apiFetch(payload, options) {
        signal: controller.signal
      });
      clearTimeout(timer);
-     if (res.ok || attempt === API_RETRY_DELAYS.length) return res;
+     if (res.ok || attempt === maxAttempt) return res;
      lastErr = new Error(`Request failed ${res.status}`);
    } catch (err) {
      clearTimeout(timer);
      lastErr = err;
-     if (attempt === API_RETRY_DELAYS.length) throw err;
+     if (attempt === maxAttempt) throw err;
    }
    updateSyncStatus("retry");
    await wait(API_RETRY_DELAYS[attempt]);
@@ -1028,6 +1063,12 @@ function updateSyncStatus(state) {
 }
 function friendlyError(err) {
  const msg = (err && err.message ? err.message : "").toLowerCase();
+ if (msg.includes("invoice_reader_not_configured")) return "Invoice reading isn't set up yet. Add ANTHROPIC_API_KEY in Apps Script.";
+ if (msg.includes("invoice_too_large")) return "That file is too big. Try a smaller PDF or a photo.";
+ if (msg.includes("invoice_unsupported_type")) return "Use a PDF or a photo (JPG or PNG).";
+ if (msg.includes("invoice_reader_failed")) return "Couldn't read that invoice. Try a clearer photo, or enter it by hand.";
+ if (msg.includes("gst_exact_out_of_range")) return "That tax is more than 15% of the amount. Please check it.";
+ if (msg.includes("abort")) return "That took too long. Please try again.";
  if (msg.includes("row_changed")) { delayedFetchData(100); return "That list was out of date, so nothing changed. Refreshed — please try again."; }
  if (msg.includes("busy")) return "Sheet is busy. Please retry in a moment.";
  if (msg.includes("locked")) return "Too many wrong PINs. Wait 15 minutes, then unlock again.";
@@ -1077,8 +1118,8 @@ function initApp(json) {
  if (!$("incDate").value) $("incDate").value = localDateStr(new Date());
  applyData(json);
  renderActivity();
- $("expForm").onsubmit = async e => { e.preventDefault(); haptic(); $("expBtn").textContent = "Adding..."; $("expBtn").disabled = true; const paid = $("expPaid").value; const amount = moneyValue($("expAmount").value); const gst = gstFor(amount, $("expGst").value === "yes"); const body = { action: "add", type: "expense", date: $("expDate").value, description: $("expDesc").value, category: backendCategory($("expCat").value), amount, gst, total: Math.round((amount + gst) * 100) / 100, paid }; try { if (looksDuplicate("expense", body) && !confirm("This looks like an expense you already entered. Add it anyway?")) { showToast("Cancelled"); return; } await post(body); $("expDesc").value = ""; $("expAmount").value = ""; $("expDate").value = localDateStr(new Date()); syncGstDefault("expCat", "expGst"); $("gstAmt").textContent = "0.00"; $("totalAmt").textContent = "0.00"; revealPaidIfNeeded(paid); addActivity(`Expense added: ${body.description || "Expense"} ${fmtMoney(body.amount)}`); if (paid !== "yes") showToast("✓ Expense added"); delayedFetchData(900, "Synced with Sheet"); } catch (err) { showToast(friendlyError(err)); } finally { $("expBtn").textContent = "Add Expense"; $("expBtn").disabled = false; $("expDesc").focus(); } };
-$("incForm").onsubmit = async e => { e.preventDefault(); haptic(); $("incBtn").textContent = "Adding..."; $("incBtn").disabled = true; const paid = $("incPaid").value; const body = { action: "add", type: "income", date: $("incDate").value, source: backendSource($("incSource").value), customer: normalizeOrderNote($("incCustomer").value), amount: parseFloat($("incAmount").value), paid, fulfilled: $("incFulfilled").value || "" }; try { if (looksDuplicate("income", body) && !confirm("This looks like income you already entered. Add it anyway?")) { showToast("Cancelled"); return; } await post(body); $("incCustomer").value = ""; $("incAmount").value = ""; $("incDate").value = localDateStr(new Date()); $("incFulfilled").value = ""; revealPaidIfNeeded(paid); addActivity(`Income added: ${body.customer || "Income"} ${fmtMoney(body.amount)}`); if (paid !== "yes") showToast("✓ Income added"); delayedFetchData(900, "Synced with Sheet"); } catch (err) { showToast(friendlyError(err)); } finally { $("incBtn").textContent = "Add Income"; $("incBtn").disabled = false; $("incCustomer").focus(); } };
+ $("expForm").onsubmit = async e => { e.preventDefault(); haptic(); $("expBtn").textContent = "Adding..."; $("expBtn").disabled = true; const paid = $("expPaid").value; const amount = moneyValue($("expAmount").value); const g = readGst("expGst", "expGstExact", amount); const gst = g.gst; const body = { action: "add", type: "expense", date: $("expDate").value, description: $("expDesc").value, category: backendCategory($("expCat").value), amount, gst, total: Math.round((amount + gst) * 100) / 100, paid }; if (g.exact) body.gstExact = gst; if (pendingInvoice) body.receipt = pendingInvoice.receipt; try { if (looksDuplicate("expense", body) && !confirm("This looks like an expense you already entered. Add it anyway?")) { showToast("Cancelled"); return; } await post(body); $("expDesc").value = ""; $("expAmount").value = ""; $("expDate").value = localDateStr(new Date()); resetGstMode(); clearInvoiceReview(); revealPaidIfNeeded(paid); addActivity(`Expense added: ${body.description || "Expense"} ${fmtMoney(body.amount)}`); if (paid !== "yes") showToast("✓ Expense added"); delayedFetchData(900, "Synced with Sheet"); } catch (err) { showToast(friendlyError(err)); } finally { $("expBtn").textContent = "Add Expense"; $("expBtn").disabled = false; $("expDesc").focus(); } };
+$("incForm").onsubmit = async e => { e.preventDefault(); haptic(); $("incBtn").textContent = "Adding..."; $("incBtn").disabled = true; const paid = $("incPaid").value; const body = { action: "add", type: "income", date: $("incDate").value, source: backendSource($("incSource").value), customer: normalizeOrderNote($("incCustomer").value), amount: parseFloat($("incAmount").value), paid, fulfilled: $("incFulfilled").value || "" }; if (pendingInvoice) body.receipt = pendingInvoice.receipt; try { if (looksDuplicate("income", body) && !confirm("This looks like income you already entered. Add it anyway?")) { showToast("Cancelled"); return; } await post(body); $("incCustomer").value = ""; $("incAmount").value = ""; $("incDate").value = localDateStr(new Date()); $("incFulfilled").value = ""; clearInvoiceReview(); revealPaidIfNeeded(paid); addActivity(`Income added: ${body.customer || "Income"} ${fmtMoney(body.amount)}`); if (paid !== "yes") showToast("✓ Income added"); delayedFetchData(900, "Synced with Sheet"); } catch (err) { showToast(friendlyError(err)); } finally { $("incBtn").textContent = "Add Income"; $("incBtn").disabled = false; $("incCustomer").focus(); } };
  const headerObs = new IntersectionObserver(([e]) => { $("stickyBar").classList.toggle("visible", !e.isIntersecting); }, { threshold: 0 });
  headerObs.observe($("headerArea"));
  const formObs = new IntersectionObserver(([e]) => { $("addFab").classList.toggle("show", !e.isIntersecting); }, { threshold: 0 });
@@ -1098,9 +1139,12 @@ const NO_GST_CATEGORIES = ["Bank Fees","Debt Repayment"];
 const NO_GST_KEYWORDS = /\b(bank|monthly fee|service charge|interest|nsf|e-?transfer fee|loan)\b/i;
 function categoryHasGst(category) { return !NO_GST_CATEGORIES.some(c => (category || "").includes(c)); }
 function gstFor(amount, charged) { return charged ? Math.round(amount * GST_RATE * 100) / 100 : 0; }
-function syncGstDefault(catId, gstId) { const cat = $(catId), gst = $(gstId); if (cat && gst) gst.value = categoryHasGst(cat.value) ? "yes" : "no"; }
+function syncGstDefault(catId, gstId) { const cat = $(catId), gst = $(gstId); if (cat && gst && gst.value === "exact") return; if (cat && gst) gst.value = categoryHasGst(cat.value) ? "yes" : "no"; }
 function expenseGstCharged(e) { if (e.gst === undefined || e.gst === null || e.gst === "") return categoryHasGst(e.category); return moneyValue(e.gst) > 0; }
-function calcGst() { const amt = parseFloat($("expAmount").value) || 0; const gst = gstFor(amt, $("expGst").value === "yes"); $("gstAmt").textContent = gst.toFixed(2); $("totalAmt").textContent = (amt + gst).toFixed(2); }
+function readGst(selId, exactId, amount) { if ($(selId).value === "exact") return { gst: Math.round(moneyValue($(exactId).value) * 100) / 100, exact: true }; return { gst: gstFor(amount, $(selId).value === "yes"), exact: false }; }
+function expenseGstMode(e) { if (e.gst === undefined || e.gst === null || e.gst === "") return categoryHasGst(e.category) ? "yes" : "no"; const g = moneyValue(e.gst); if (g <= 0) return "no"; return Math.abs(g - gstFor(moneyValue(e.amount), true)) <= 0.01 ? "yes" : "exact"; }
+function resetGstMode() { $("expGst").value = "yes"; $("expGstExact").value = ""; syncGstDefault("expCat", "expGst"); calcGst(); }
+function calcGst() { const amt = parseFloat($("expAmount").value) || 0; $("expGstExactWrap").hidden = $("expGst").value !== "exact"; const gst = readGst("expGst", "expGstExact", amt).gst; $("gstAmt").textContent = gst.toFixed(2); $("totalAmt").textContent = (amt + gst).toFixed(2); }
 function moneyValue(value) { const n = parseFloat(String(value ?? "").replace(/[$,]/g, "")); return Number.isFinite(n) ? n : 0; }
 function optionalMoney(...values) { for (const value of values) { if (value === undefined || value === null || value === "") continue; const n = moneyValue(value); if (Number.isFinite(n)) return n; } return null; }
 function gstForExpense(e) { return moneyValue(e.gst); }
@@ -1138,7 +1182,7 @@ function gstRefundAppliesToMgr(e) {
 async function fetchData() { updateSyncStatus("loading"); try { const json = await fetchPinData(validatedPin); if (!json) throw new Error("Invalid PIN"); applyData(json); return true; } catch (err) { updateSyncStatus("error"); $("loading").style.display = "block"; $("loading").textContent = "Could not reach Google Sheets. Tap to retry."; $("loading").onclick = () => { $("loading").textContent = "Loading..."; $("loading").onclick = null; delayedFetchData(); }; return false; } }
 // Tells the backend which transaction we mean, so a stale row number can't change the wrong one.
 function matchFor(e) { return { amount: moneyValue(e.amount), label: String((e.type === "income" ? e.customer : e.description) ?? "") }; }
-async function post(body, options) { updateSyncStatus("saving"); body.pin = validatedPin; const res = await apiFetch(body, { timeout: (options && options.timeout) || 22000 }); let json = {}; try { json = await res.json(); } catch {} if (!res.ok || json.error) throw new Error(json.error || "Request failed"); return json; }
+async function post(body, options) { updateSyncStatus("saving"); body.pin = validatedPin; const res = await apiFetch(body, { timeout: (options && options.timeout) || 22000, retries: options && options.retries }); let json = {}; try { json = await res.json(); } catch {} if (!res.ok || json.error) throw new Error(json.error || "Request failed"); return json; }
 function render() { const data = allData; const salesData = data.filter(e => e.type !== "income" || !isGstRefund(e)); const incPaid = data.filter(e => e.type === "income" && e.paid === "yes").reduce((s, e) => s + parseFloat(e.amount || 0), 0); const incPending = data.filter(e => e.type === "income" && e.paid !== "yes").reduce((s, e) => s + parseFloat(e.amount || 0), 0); const incTotal = incPaid + incPending; const salesIncTotal = salesData.filter(e => e.type === "income").reduce((s, e) => s + parseFloat(e.amount || 0), 0); const expPaid = data.filter(e => e.type === "expense" && e.paid === "yes").reduce((s, e) => s + bankExpenseAmount(e), 0); const expUnpaid = data.filter(e => e.type === "expense" && e.paid !== "yes").reduce((s, e) => s + bankExpenseAmount(e), 0); const expTotal = expPaid + expUnpaid; const rowCashBal = capital + incPaid - expPaid; const cashBal = sheetCashBalance !== null ? sheetCashBalance : rowCashBal; const totalBal = capital + incTotal - expTotal; animateValue($("cashBal"), prevCashBal, cashBal, 400, "$"); animateValue($("totalBal"), prevTotalBal, totalBal, 400, "$"); animateValue($("tinc"), prevIncTotal, salesIncTotal, 400, "$"); animateValue($("tpend"), prevPendTotal, incPending, 400, "$"); animateValue($("texp"), prevExpTotal, expTotal, 400, "$"); $("cashBal").style.color = cashBal >= 0 ? "var(--text)" : "var(--expense)"; $("totalBal").style.color = totalBal >= 0 ? "var(--text)" : "var(--expense)"; prevCashBal = cashBal; prevTotalBal = totalBal; prevIncTotal = salesIncTotal; prevPendTotal = incPending; prevExpTotal = expTotal; $("stickyCash").textContent = fmtMoney(cashBal); $("stickyCash").style.color = cashBal >= 0 ? "var(--text)" : "var(--expense)"; $("stickyTotal").textContent = fmtMoney(totalBal); $("empty").style.display = data.length ? "none" : "block"; $("list-card").style.display = data.length ? "block" : "none"; $("searchBar").style.display = data.length ? "block" : "none"; $("filterRow").style.display = data.length ? "flex" : "none"; $("filterState").style.display = data.length ? "block" : "none"; $("mgr-card").style.display = data.length ? "block" : "none"; renderList(); const nowDate = new Date(); const dayOfWeek = nowDate.getDay(); const monOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek; const thisMonday = new Date(nowDate); thisMonday.setDate(thisMonday.getDate() + monOffset); const thisSunday = new Date(thisMonday); thisSunday.setDate(thisSunday.getDate() + 6); const monStr = localDateStr(thisMonday); const sunStr = localDateStr(thisSunday); let weekOut = 0, weekIn = 0, overdueOut = 0, overdueIn = 0; const todayWk = localDateStr(new Date()); data.forEach(e => { if (e.paid === "yes") return; const d = fmtDate(e.date); if (!d) return; if (e.type === "expense" && (e.category || "").includes("Co-Packing")) { const dueStr = addDaysLocal(d, 7); if (!dueStr) return; if (dueStr >= monStr && dueStr <= sunStr) weekOut += bankExpenseAmount(e); else if (dueStr < todayWk) overdueOut += bankExpenseAmount(e); } if (e.type === "income" && (e.source || "").toLowerCase().includes("wholesale")) { const fDate = fmtDate(e.fulfilled) || fmtDate(e.date); if (!fDate) return; const dueStr = addDaysLocal(fDate, 14); if (!dueStr) return; if (dueStr >= monStr && dueStr <= sunStr) weekIn += parseFloat(e.amount || 0); else if (dueStr < todayWk) overdueIn += parseFloat(e.amount || 0); } }); if (weekOut > 0 || weekIn > 0 || overdueOut > 0 || overdueIn > 0) { let html = `<div class="wa-title">THIS WEEK</div><div class="wa-amounts"><span class="wa-out">-$${weekOut.toFixed(0)} out</span><span class="wa-sep">·</span><span class="wa-in">+$${weekIn.toFixed(0)} in</span></div>`; if (overdueOut > 0 || overdueIn > 0) { html += `<div class="wa-overdue"><span class="wa-overdue-label">OVERDUE</span>`; if (overdueOut > 0) html += `<span class="wa-out">-$${overdueOut.toFixed(0)}</span> `; if (overdueIn > 0) html += `<span class="wa-in">+$${overdueIn.toFixed(0)}</span>`; html += `</div>`; } html += `<div class="wa-label">${monStr.substring(5)} → ${sunStr.substring(5)} · Net 7 · Net 14</div>`; $("weekAlert").style.display = "block"; $("weekAlert").innerHTML = html; } else { $("weekAlert").style.display = "none"; } renderMgr(); }
 function localDateStr(d) { const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, "0"), day = String(d.getDate()).padStart(2, "0"); return `${y}-${m}-${day}`; }
 function addDaysLocal(dateStr, days) { const d = new Date(`${dateStr}T12:00:00`); if (isNaN(d.getTime())) return ""; d.setDate(d.getDate() + days); return localDateStr(d); }
@@ -1338,6 +1382,100 @@ function exportBackup() {
 }
 function esc(s) { const d = document.createElement("div"); d.textContent = s; return d.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
 function safeUrl(url) { if (!url) return ""; try { const u = new URL(url); return (u.protocol === "https:" || u.protocol === "http:") ? url : ""; } catch { return ""; } }
+// ---------- Scan an invoice or receipt ----------
+// The file goes to the Apps Script backend, which asks Claude to read it and
+// returns the amounts. Nothing is saved until you tap Add Expense / Add Income.
+let pendingInvoice = null;
+const MAX_INVOICE_BYTES = 6 * 1024 * 1024;
+function pickInvoice() { haptic(); $("invoiceFile").value = ""; $("invoiceFile").click(); }
+function readAsBase64(blob) { return new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(String(r.result).split(",")[1]); r.onerror = () => reject(new Error("invoice_unsupported_type")); r.readAsDataURL(blob); }); }
+async function prepareInvoiceFile(file) {
+ const base = (file.name || "invoice").replace(/\.[^.]+$/, "").replace(/[^\w-]+/g, "_").slice(0, 40) || "invoice";
+ if (file.type === "application/pdf" || /\.pdf$/i.test(file.name || "")) {
+   if (file.size > MAX_INVOICE_BYTES) throw new Error("invoice_too_large");
+   return { data: await readAsBase64(file), mime: "application/pdf", filename: `${base}.pdf` };
+ }
+ if (!(file.type || "").startsWith("image/")) throw new Error("invoice_unsupported_type");
+ // Shrink phone photos so they upload fast and stay well under size limits.
+ const url = URL.createObjectURL(file);
+ try {
+   const img = await new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = () => reject(new Error("invoice_unsupported_type")); i.src = url; });
+   const scale = Math.min(1, 1800 / Math.max(img.naturalWidth, img.naturalHeight));
+   const canvas = document.createElement("canvas");
+   canvas.width = Math.round(img.naturalWidth * scale); canvas.height = Math.round(img.naturalHeight * scale);
+   const ctx = canvas.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+   return { data: canvas.toDataURL("image/jpeg", 0.85).split(",")[1], mime: "image/jpeg", filename: `${base}.jpg` };
+ } finally { URL.revokeObjectURL(url); }
+}
+async function invoiceChosen(input) {
+ const file = input.files && input.files[0];
+ if (!file) return;
+ const btn = $("scanBtn");
+ btn.disabled = true; btn.classList.add("busy"); $("scanLabel").textContent = "Reading invoice…";
+ try {
+   const prepared = await prepareInvoiceFile(file);
+   const res = await post({ action: "parseInvoice", data: prepared.data, mime: prepared.mime }, { timeout: 90000, retries: 0 });
+   fillFromInvoice(res.invoice, prepared);
+   haptic(30);
+   showToast("Filled in from the invoice. Please check it.");
+ } catch (err) {
+   showToast(friendlyError(err));
+ } finally {
+   btn.disabled = false; btn.classList.remove("busy"); $("scanLabel").textContent = "Scan invoice or receipt";
+   input.value = "";
+   updateSyncStatus("success");
+ }
+}
+function fillFromInvoice(inv, prepared) {
+ const date = inv.date || localDateStr(new Date());
+ const who = (inv.vendorOrCustomer || "invoice").replace(/[^\w-]+/g, "_").slice(0, 30);
+ const ext = prepared.mime === "application/pdf" ? "pdf" : "jpg";
+ pendingInvoice = { inv, receipt: { data: prepared.data, mime: prepared.mime, filename: `invoice_${date}_${who}.${ext}` } };
+ if (inv.kind === "income") {
+   $("tInc").checked = true; toggleForm();
+   $("incSource").value = inv.incomeSource; updateFulfilledVis();
+   const note = inv.documentNumber ? `${inv.vendorOrCustomer ? inv.vendorOrCustomer + " " : ""}#${inv.documentNumber}` : inv.vendorOrCustomer;
+   $("incCustomer").value = note || "";
+   $("incAmount").value = inv.total.toFixed(2);
+   $("incDate").value = date;
+   $("incPaid").value = inv.paid ? "yes" : "no";
+ } else {
+   $("tExp").checked = true; toggleForm();
+   $("expDesc").value = inv.description || inv.vendorOrCustomer || "";
+   $("expCat").value = backendCategory(inv.expenseCategory);
+   $("expAmount").value = inv.expenseAmount.toFixed(2);
+   $("expDate").value = date;
+   $("expGst").value = inv.claimableTax > 0 ? "exact" : "no";
+   $("expGstExact").value = inv.claimableTax > 0 ? inv.claimableTax.toFixed(2) : "";
+   $("expPaid").value = inv.paid ? "yes" : "no";
+   calcGst();
+ }
+ renderInvoiceReview(inv);
+}
+function renderInvoiceReview(inv) {
+ const el = $("invoiceReview");
+ const head = [inv.vendorOrCustomer, inv.documentNumber ? `#${inv.documentNumber}` : "", inv.date ? shortDate(inv.date) : ""].filter(Boolean).map(esc).join(" · ");
+ const taxRows = inv.taxes.map(t => `<div class="ir-row"><span class="ir-label">${esc(t.label)} <span class="ir-pill ${t.claimable ? "yes" : "no"}">${t.claimable ? "Claimable" : "Not claimable"}</span></span><span class="ir-amt">${fmtMoney(t.amount)}</span></div>`).join("");
+ const saved = inv.kind === "income"
+   ? `Saving as income of <b>${fmtMoney(inv.total)}</b>`
+   : `Saving as <b>${fmtMoney(inv.expenseAmount)}</b> + claimable GST/HST <b>${fmtMoney(inv.claimableTax)}</b> = <b>${fmtMoney(inv.total)}</b>`;
+ const warn = (inv.warnings || []).map(w => `<div class="ir-warn">${esc(w)}</div>`).join("");
+ el.innerHTML = `<div class="ir-head"><span class="ir-title">Filled from invoice</span><button type="button" class="ir-discard" onclick="discardInvoice()">Discard</button></div>
+   <div class="ir-who">${head}</div>
+   <div class="ir-lines"><div class="ir-row"><span class="ir-label">Subtotal</span><span class="ir-amt">${fmtMoney(inv.subtotal)}</span></div>${taxRows}<div class="ir-row ir-total"><span class="ir-label">Total</span><span class="ir-amt">${fmtMoney(inv.total)}</span></div></div>
+   <div class="ir-saved">${saved}</div>${warn}
+   <div class="ir-attach">The invoice will be attached as the receipt. Check the fields below, then tap ${inv.kind === "income" ? "Add Income" : "Add Expense"}.</div>`;
+ el.hidden = false;
+}
+function clearInvoiceReview() { pendingInvoice = null; const el = $("invoiceReview"); if (el) { el.hidden = true; el.innerHTML = ""; } }
+function discardInvoice() {
+ haptic();
+ const income = pendingInvoice && pendingInvoice.inv.kind === "income";
+ clearInvoiceReview();
+ if (income) { $("incCustomer").value = ""; $("incAmount").value = ""; $("incDate").value = localDateStr(new Date()); $("incPaid").value = "no"; }
+ else { $("expDesc").value = ""; $("expAmount").value = ""; $("expDate").value = localDateStr(new Date()); $("expPaid").value = "no"; resetGstMode(); }
+ showToast("Invoice discarded");
+}
 function shortDate(d) {
  const s = fmtDate(d); const dt = new Date(`${s}T12:00:00`); if (!s || isNaN(dt.getTime())) return s;
  const label = dt.toLocaleDateString("en-CA", { month: "short", day: "numeric" });
@@ -1366,7 +1504,7 @@ async function del(i, event) {
 async function markPaid(i, event) { if (event && event.stopPropagation) event.stopPropagation(); haptic(20); const e = allData[i]; try { await post({ action: "pay", type: e.type, row: e.row, match: matchFor(e) }); addActivity(`Marked paid: ${e.type === "income" ? e.customer || e.source || "Income" : e.description || "Expense"}`); showToast("✓ Marked as paid"); delayedFetchData(900, "Synced with Sheet"); } catch (err) { showToast(friendlyError(err)); } }
 async function cam(i, event) { event.stopPropagation(); const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.onchange = async () => { const file = inp.files[0]; if (!file) return; if (file.size > 5 * 1024 * 1024) { showToast("Image too large (max 5MB)"); return; } const reader = new FileReader(); reader.onload = async () => { const base64 = reader.result.split(",")[1]; const e = allData[i]; try { await post({ action: "receipt", type: e.type, row: e.row, match: matchFor(e), data: base64, mime: file.type, filename: `receipt_${fmtDate(e.date)}_${Date.now()}.${file.type.split("/")[1]}` }, { timeout: 30000 }); showToast("✓ Receipt uploaded"); delayedFetchData(); } catch (err) { showToast(friendlyError(err)); } }; reader.readAsDataURL(file); }; inp.click(); }
 function remind(i, event) { event.stopPropagation(); const e = allData[i]; const order = e.customer || "N/A"; const amt = parseFloat(e.amount || 0).toFixed(2); const fd = fmtDate(e.fulfilled) || fmtDate(e.date); const subj = encodeURIComponent(`Payment Reminder — Order ${order}`); let body = `Hi,\n\nThis is a friendly reminder that payment of $${amt} for Order ${order} (fulfilled ${fd}) is now overdue (Net 14).\n\nPlease let us know the status at your earliest convenience.`; if (e.receipt) body += `\n\nInvoice/Receipt: ${e.receipt}`; body += `\n\nThank you!\n— Granola Kid`; window.open(`mailto:?subject=${subj}&body=${encodeURIComponent(body)}`); }
-function edit(i) { if (swipeHandled) { swipeHandled = false; return; } haptic(); const e = allData[i]; const overlay = document.createElement("div"); overlay.className = "edit-overlay"; overlay.onclick = ev => { if (ev.target === overlay) overlay.remove(); }; let fields; if (e.type === "expense") { fields = `<input id="eDesc" value="${esc(e.description || "")}" placeholder="Description" required><div class="row"><div class="symbol-input"><span class="symbol-prefix">$</span><input id="eAmt" type="number" step="0.01" value="${e.amount || ""}" placeholder="0.00" required inputmode="decimal"></div><select id="eCat" onchange="syncGstDefault('eCat', 'eGst')">${EXPENSE_CATEGORIES.map(c => `<option${(e.category||"").includes(c) ? " selected" : ""}>${c}</option>`).join("")}</select></div><input id="eDate" type="date" value="${esc(fmtDate(e.date))}"><select id="eGst"><option value="yes"${expenseGstCharged(e) ? " selected" : ""}>GST charged (5%)</option><option value="no"${expenseGstCharged(e) ? "" : " selected"}>No GST</option></select><select id="ePaid"><option value="no"${e.paid !== "yes" ? " selected" : ""}>Not Paid</option><option value="yes"${e.paid === "yes" ? " selected" : ""}>Paid</option></select>`; } else { fields = `<select id="eSrc"><option${(e.source||"").includes("DTC") && !isGstRefund(e) ? " selected" : ""}>DTC</option><option${(e.source||"").includes("Wholesale") ? " selected" : ""}>Wholesale</option><option${isGstRefund(e) ? " selected" : ""}>GST Refund</option></select><input id="eCust" value="${esc(e.customer || "")}" placeholder="Order or note" required onblur="formatOrderInput('eCust')"><div class="symbol-input"><span class="symbol-prefix">$</span><input id="eAmt" type="number" step="0.01" value="${e.amount || ""}" placeholder="0.00" required inputmode="decimal"></div><input id="eDate" type="date" value="${fmtDate(e.date)}">${(e.source || "").toLowerCase().includes("wholesale") ? `<label style="font-size:12px;color:var(--muted)">Fulfilled Date</label><input id="eFulfilled" type="date" value="${fmtDate(e.fulfilled)}">` : ''}<select id="ePaid"><option value="no"${e.paid !== "yes" ? " selected" : ""}>Not Paid</option><option value="yes"${e.paid === "yes" ? " selected" : ""}>Paid</option></select>`; } overlay.innerHTML = `<div class="edit-sheet"><h3>Edit ${e.type === "income" ? "Income" : "Expense"}</h3><form id="editForm">${fields}<div class="edit-btns"><button type="button" class="cancel" onclick="this.closest('.edit-overlay').remove()">Cancel</button><button type="submit">Save</button></div></form><button type="button" class="edit-delete" id="editDelete">Delete ${e.type === "income" ? "Income" : "Expense"}</button></div>`; document.body.appendChild(overlay); $("editDelete").onclick = () => { overlay.remove(); del(i); }; $("editForm").onsubmit = async ev => { ev.preventDefault(); haptic(); const amount = moneyValue($("eAmt").value); const gst = e.type === "expense" ? gstFor(amount, $("eGst").value === "yes") : 0; const body = { action: "edit", type: e.type, row: e.row, match: matchFor(e), date: $("eDate").value, amount, paid: $("ePaid").value }; if (e.type === "expense") { body.gst = gst; body.total = Math.round((amount + gst) * 100) / 100; body.description = $("eDesc").value; body.category = backendCategory($("eCat").value); } else { body.source = backendSource($("eSrc").value); body.customer = normalizeOrderNote($("eCust").value); const ef = document.getElementById("eFulfilled"); if (ef) body.fulfilled = ef.value; } overlay.remove(); try { await post(body); addActivity(`Edited ${body.type}: ${body.type === "income" ? body.customer || "Income" : body.description || "Expense"}`); if (body.paid === "yes" && !showPaid) showToast("Updated. Paid items are hidden in Unpaid view."); else showToast("Updated"); delayedFetchData(900, "Synced with Sheet"); } catch (err) { showToast(friendlyError(err)); } }; }
+function edit(i) { if (swipeHandled) { swipeHandled = false; return; } haptic(); const e = allData[i]; const overlay = document.createElement("div"); overlay.className = "edit-overlay"; overlay.onclick = ev => { if (ev.target === overlay) overlay.remove(); }; let fields; if (e.type === "expense") { fields = `<input id="eDesc" value="${esc(e.description || "")}" placeholder="Description" required><div class="row"><div class="symbol-input"><span class="symbol-prefix">$</span><input id="eAmt" type="number" step="0.01" value="${e.amount || ""}" placeholder="0.00" required inputmode="decimal"></div><select id="eCat" onchange="syncGstDefault('eCat', 'eGst')">${EXPENSE_CATEGORIES.map(c => `<option${(e.category||"").includes(c) ? " selected" : ""}>${c}</option>`).join("")}</select></div><input id="eDate" type="date" value="${esc(fmtDate(e.date))}"><select id="eGst" onchange="$('eGstExactWrap').hidden = this.value !== 'exact'">${[["yes","GST charged (5%)"],["no","No GST"],["exact","Exact amount"]].map(([v, l]) => `<option value="${v}"${expenseGstMode(e) === v ? " selected" : ""}>${l}</option>`).join("")}</select><div class="symbol-input" id="eGstExactWrap"${expenseGstMode(e) === "exact" ? "" : " hidden"}><span class="symbol-prefix">$</span><input id="eGstExact" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Claimable GST/HST" value="${expenseGstMode(e) === "exact" ? moneyValue(e.gst).toFixed(2) : ""}"></div><select id="ePaid"><option value="no"${e.paid !== "yes" ? " selected" : ""}>Not Paid</option><option value="yes"${e.paid === "yes" ? " selected" : ""}>Paid</option></select>`; } else { fields = `<select id="eSrc"><option${(e.source||"").includes("DTC") && !isGstRefund(e) ? " selected" : ""}>DTC</option><option${(e.source||"").includes("Wholesale") ? " selected" : ""}>Wholesale</option><option${isGstRefund(e) ? " selected" : ""}>GST Refund</option></select><input id="eCust" value="${esc(e.customer || "")}" placeholder="Order or note" required onblur="formatOrderInput('eCust')"><div class="symbol-input"><span class="symbol-prefix">$</span><input id="eAmt" type="number" step="0.01" value="${e.amount || ""}" placeholder="0.00" required inputmode="decimal"></div><input id="eDate" type="date" value="${fmtDate(e.date)}">${(e.source || "").toLowerCase().includes("wholesale") ? `<label style="font-size:12px;color:var(--muted)">Fulfilled Date</label><input id="eFulfilled" type="date" value="${fmtDate(e.fulfilled)}">` : ''}<select id="ePaid"><option value="no"${e.paid !== "yes" ? " selected" : ""}>Not Paid</option><option value="yes"${e.paid === "yes" ? " selected" : ""}>Paid</option></select>`; } overlay.innerHTML = `<div class="edit-sheet"><h3>Edit ${e.type === "income" ? "Income" : "Expense"}</h3><form id="editForm">${fields}<div class="edit-btns"><button type="button" class="cancel" onclick="this.closest('.edit-overlay').remove()">Cancel</button><button type="submit">Save</button></div></form><button type="button" class="edit-delete" id="editDelete">Delete ${e.type === "income" ? "Income" : "Expense"}</button></div>`; document.body.appendChild(overlay); $("editDelete").onclick = () => { overlay.remove(); del(i); }; $("editForm").onsubmit = async ev => { ev.preventDefault(); haptic(); const amount = moneyValue($("eAmt").value); const eg = e.type === "expense" ? readGst("eGst", "eGstExact", amount) : { gst: 0, exact: false }; const gst = eg.gst; const body = { action: "edit", type: e.type, row: e.row, match: matchFor(e), date: $("eDate").value, amount, paid: $("ePaid").value }; if (e.type === "expense") { body.gst = gst; if (eg.exact) body.gstExact = gst; body.total = Math.round((amount + gst) * 100) / 100; body.description = $("eDesc").value; body.category = backendCategory($("eCat").value); } else { body.source = backendSource($("eSrc").value); body.customer = normalizeOrderNote($("eCust").value); const ef = document.getElementById("eFulfilled"); if (ef) body.fulfilled = ef.value; } overlay.remove(); try { await post(body); addActivity(`Edited ${body.type}: ${body.type === "income" ? body.customer || "Income" : body.description || "Expense"}`); if (body.paid === "yes" && !showPaid) showToast("Updated. Paid items are hidden in Unpaid view."); else showToast("Updated"); delayedFetchData(900, "Synced with Sheet"); } catch (err) { showToast(friendlyError(err)); } }; }
 document.addEventListener("keydown", e => { if (document.getElementById("pin-screen").style.display !== "none") return; if ($("calcOverlay").classList.contains("open")) { if (e.key >= "0" && e.key <= "9") { e.preventDefault(); calcKey(e.key); } else if (e.key === ".") { e.preventDefault(); calcKey("."); } else if (["+", "-", "*", "/"].includes(e.key)) { e.preventDefault(); calcOp(e.key); } else if (e.key === "Enter" || e.key === "=") { e.preventDefault(); calcEquals(); } else if (e.key === "Backspace") { e.preventDefault(); calcBack(); } else if (e.key === "Escape") closeCalc(); return; } if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA") return; if (document.querySelector(".edit-overlay")) { if (e.key === "Escape") { document.querySelector(".edit-overlay").remove(); } return; } if (e.key === "r" || e.key === "R") { e.preventDefault(); refreshData(); } else if (e.key === "e" || e.key === "E") { e.preventDefault(); $("tExp").checked = true; toggleForm(); $("expDesc").focus(); } else if (e.key === "i" || e.key === "I") { e.preventDefault(); $("tInc").checked = true; toggleForm(); $("incCustomer").focus(); } else if (e.key === "/" || e.key === "f" || e.key === "F") { e.preventDefault(); $("searchBar").focus(); } else if (e.key === "Escape") { closeTools(); $("searchBar").value = ""; renderList(); $("searchBar").blur(); } });
 </script>
 </body>

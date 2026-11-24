@@ -10,11 +10,24 @@
    - Don't use "New deployment". That creates a new URL, and the app would stop working.
 4. Open the app, unlock it, and add and delete a test expense.
 
-## What it does
+## Invoice reading (Scan invoice or receipt)
+
+The app's **Scan invoice or receipt** button sends the PDF or photo to this script, which asks Claude (Anthropic's API) to read it and sends the amounts back to the app. Nothing is saved until you tap Add.
+
+**One-time setup:**
+1. Create an API key at https://console.anthropic.com (Settings → API keys) and add a little credit under Billing. Each invoice costs about a cent or two.
+2. In Apps Script, go to ⚙️ Project Settings → Script Properties → Add script property. Set the name to `ANTHROPIC_API_KEY` and paste the key as the value. Never put the key in the code or on GitHub.
+3. Optional: add `INVOICE_MODEL` to use a different model. The default is `claude-sonnet-5-5`, and `claude-haiku-5-5` is cheaper.
+4. Deploy a new version (see below). The first time, Google asks you to **authorize** the script to "connect to an external service". That's the call to Claude. Approve it.
+
+**How tax is split:** GST and HST (from any province) count as claimable GST/HST. PST, QST and RST are not claimable, so they stay in the expense amount. Expense amount + claimable GST/HST always equals the invoice total.
+
+
 
 - **PIN:** the PIN is read from Script Properties, so it never appears in GitHub.
 - **Wrong-PIN limit:** after 10 wrong PINs within 15 minutes, all PIN attempts are refused until the 15 minutes pass. Apps Script can't tell callers apart, so this lockout applies to you too. That trade-off is what stops anyone guessing the PIN.
-- **GST:** the backend saves 5% GST when the app sends "GST charged" and $0 when it sends "No GST". Older versions of the app that don't send a choice get 5%, the same as before.
+- **GST:** the backend saves 5% GST when the app sends "GST charged", $0 for "No GST", or the exact claimable amount from an invoice (between $0 and 15% of the amount). Older versions of the app that don't send a choice get 5%, the same as before.
+- **Receipts on add:** a scanned invoice is attached to the new row as its receipt in the same save.
 - **Row safety:** deleting, editing, paying and attaching receipts all check that the row still holds the expected transaction. If it doesn't, nothing changes and the app refreshes.
 - **One change at a time:** a script lock stops two quick saves from writing to the same row.
 - **Errors:** errors come back as JSON, so the app shows a message instead of a false "✓ Added".
