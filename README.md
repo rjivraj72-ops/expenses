@@ -18,7 +18,11 @@ New expenses get 5% GST by default (or the exact amount when scanned from an inv
 
 Tap **Scan invoice or receipt** at the top of the add form. Choose a PDF or take a photo, and the app fills in the expense or income for you to check. Bills with several taxes (GST, PST, out-of-province HST) are split automatically: GST/HST is claimable, PST is part of the cost. The invoice is attached as the receipt when you save. See `backend/README.md` for the one-time API key setup.
 
-For any expense you can also pick **GST → Exact amount** and type the claimable GST/HST yourself.
+You can also enter taxes by hand on any expense:
+- **GST → Split taxes (GST / HST / PST):** enter the subtotal before tax, then each tax from the invoice. GST + HST is saved as claimable GST; PST is added to the expense amount (it can't be claimed back). Amount + GST always equals the invoice total.
+- **GST → Exact amount:** type the claimable GST/HST yourself.
+
+Data Checks flags any expense whose GST is more than 5.5% of its amount, which usually means PST was added into the GST. Tap it and use Split taxes to fix it.
 
 ## Making changes
 
