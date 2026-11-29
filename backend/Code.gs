@@ -42,10 +42,18 @@ function roundedMoney(value) {
   return Math.round(moneyValue(value) * 100) / 100;
 }
 
-// The app sends gst > 0 when "GST charged" is picked and 0 for "No GST".
-// The rate is always worked out here so the Sheet stays consistent.
+// Claimable sales tax (GST, or HST from other provinces) saved with an expense.
+// - gstExact: the exact claimable tax from an invoice (e.g. GST $5.50 + Ontario HST $5.15).
+//   Must be between $0 and 15% of the amount (the highest HST rate).
+// - otherwise gst > 0 means "GST charged" (5% worked out here) and 0 means "No GST".
 // Older versions of the app don't send gst at all — they get 5% like before.
+const MAX_TAX_RATE = 0.15;
 function expenseGst(p, amount) {
+  if (p.gstExact !== undefined && p.gstExact !== null && p.gstExact !== "") {
+    const exact = roundedMoney(p.gstExact);
+    if (exact < 0 || exact > roundedMoney(amount * MAX_TAX_RATE) + 0.01) throw new Error("gst_exact_out_of_range");
+    return exact;
+  }
   const charged = p.gst === undefined || p.gst === null || p.gst === "" ? true : moneyValue(p.gst) > 0;
   return charged ? roundedMoney(amount * GST_RATE) : 0;
 }
@@ -232,6 +240,16 @@ function doPost(e) {
 
   if (p.action === "fetch") return jsonOutput(buildPayload());
 
+  // Reading an invoice doesn't change the Sheet, so it doesn't wait for the write lock.
+  if (p.action === "parseInvoice") {
+    try {
+      return jsonOutput(parseInvoice(p));
+    } catch (err) {
+      console.error(err);
+      return jsonOutput({ error: "invoice_reader_failed: " + (err && err.message ? err.message : err) });
+    }
+  }
+
   // One change at a time, so two quick saves can't land on the same row.
   const lock = LockService.getScriptLock();
   try {
@@ -260,11 +278,14 @@ function handleChange(p) {
       const row = sheet.getLastRow() + 1;
       sheet.getRange(row, 1, 1, 7).setValues([[p.date, p.source, "", moneyValue(p.amount), p.paid, "", p.fulfilled || ""]]);
       sheet.getRange(row, 3).setNumberFormat("@").setValue(p.customer);
+      if (p.receipt) saveReceipt(sheet, row, "income", p.receipt);
     } else {
       const amount = moneyValue(p.amount);
       const gst = expenseGst(p, amount);
       const total = roundedMoney(amount + gst);
-      SS.getSheetByName("Expenses").appendRow([p.date, p.description, p.category, amount, gst, total, p.paid, ""]);
+      const expSheet = SS.getSheetByName("Expenses");
+      expSheet.appendRow([p.date, p.description, p.category, amount, gst, total, p.paid, ""]);
+      if (p.receipt) saveReceipt(expSheet, expSheet.getLastRow(), "expense", p.receipt);
 
       if (p.category && p.category.includes("Co-Packing")) {
         const cwSheet = SS.getSheetByName("Cash Wave");
@@ -323,11 +344,7 @@ function handleChange(p) {
   }
 
   if (p.action === "receipt") {
-    const blob = Utilities.newBlob(Utilities.base64Decode(p.data), p.mime, p.filename);
-    const file = getFolder().createFile(blob);
-    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-    const link = "https://drive.google.com/uc?id=" + file.getId();
-    sheet.getRange(p.row, p.type === "income" ? 6 : 8).setValue(link);
+    const link = saveReceipt(sheet, p.row, p.type, { data: p.data, mime: p.mime, filename: p.filename });
     return { ok: true, link: link };
   }
 
@@ -346,4 +363,156 @@ function handleChange(p) {
     sheet.getRange(p.row, 1, 1, 7).setValues([[p.date, p.description, p.category, amount, gst, total, p.paid]]);
   }
   return { ok: true };
+}
+
+// ---------- Receipts ----------
+
+function saveReceipt(sheet, row, type, r) {
+  const blob = Utilities.newBlob(Utilities.base64Decode(r.data), r.mime, r.filename);
+  const file = getFolder().createFile(blob);
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  const link = "https://drive.google.com/uc?id=" + file.getId();
+  sheet.getRange(row, type === "income" ? 6 : 8).setValue(link);
+  return link;
+}
+
+// ---------- Invoice reading (Claude API) ----------
+//
+// Setup: Project Settings → Script Properties → add ANTHROPIC_API_KEY.
+// Optional: INVOICE_MODEL (defaults to claude-sonnet-5-5).
+// The key stays here on the server; it is never sent to the app.
+
+const INVOICE_MODEL_DEFAULT = "claude-sonnet-5-5";
+const ANTHROPIC_VERSION = "2026-10-21";
+const EXPENSE_CATEGORIES = ["Co-Packing", "Ingredients", "Bags & Boxes", "Shipping & Gas", "Tech & Office", "Ads & Promo", "Business Meal", "Bank Fees", "Debt Repayment"];
+const INCOME_SOURCES = ["DTC", "Wholesale", "GST Refund"];
+const MAX_INVOICE_BASE64 = 8 * 1024 * 1024;
+
+const INVOICE_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["kind", "vendor_or_customer", "document_number", "date", "currency", "subtotal", "taxes", "total", "paid", "description", "expense_category", "income_source", "notes"],
+  properties: {
+    kind: { type: "string", enum: ["expense", "income"], description: "expense = a bill/receipt The Granola Kid pays; income = an invoice The Granola Kid issued or money paid to it" },
+    vendor_or_customer: { type: "string", description: "Expense: who issued the bill. Income: the customer." },
+    document_number: { type: "string", description: "Invoice/bill/order number, or empty string" },
+    date: { type: "string", description: "Invoice or payment date as YYYY-MM-DD" },
+    currency: { type: "string", description: "3-letter currency code, e.g. CAD" },
+    subtotal: { type: "number", description: "Amount before all taxes" },
+    taxes: {
+      type: "array",
+      description: "Every separate tax line exactly as printed (GST, HST, PST, QST, etc.)",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["label", "rate_percent", "amount"],
+        properties: {
+          label: { type: "string", description: "Tax name as printed, e.g. 'CANADA GST/TPS (5.0%)' or 'BRITISH COLUMBIA PST (7.0%)'" },
+          rate_percent: { type: "number", description: "Rate in percent, or 0 if not shown" },
+          amount: { type: "number" }
+        }
+      }
+    },
+    total: { type: "number", description: "Final total including all taxes" },
+    paid: { type: "boolean", description: "true if the document shows it was already paid (e.g. 'Paid on', 'Payment received', card charged)" },
+    description: { type: "string", description: "Short description for a bookkeeping line, max 70 characters, e.g. 'Shopify bill #626623709: apps, shipping labels, subscription'" },
+    expense_category: { type: "string", enum: EXPENSE_CATEGORIES, description: "Best category if this is an expense" },
+    income_source: { type: "string", enum: INCOME_SOURCES, description: "Best source if this is income (Wholesale = store/retailer invoices)" },
+    notes: { type: "string", description: "Anything the bookkeeper should double-check, or empty string" }
+  }
+};
+
+const INVOICE_SYSTEM = "You read bills, receipts and invoices for The Granola Kid, a small granola business in North Vancouver, BC, Canada, registered for GST. " +
+  "Extract the fields exactly as printed. Never invent numbers: if something is not on the document, use 0 or an empty string and say so in notes. " +
+  "List every tax line separately, even when several provinces appear on one bill. " +
+  "Retail customers buying through Shopify are DTC; stores and distributors such as IGA, Stong's Market and Fresh St. Market are Wholesale.";
+
+// Which taxes can be claimed back as input tax credits by a BC GST registrant.
+// GST and HST (any province) are claimable; PST, QST and RST are not — they are part of the cost.
+function isClaimableTax(label) {
+  const l = String(label || "").toUpperCase();
+  if (/\b(PST|QST|TVQ|RST)\b/.test(l)) return false;
+  return /\b(GST|HST|TPS|TVH)\b/.test(l);
+}
+
+function summariseInvoice(inv) {
+  const taxes = (inv.taxes || []).map(t => ({ label: String(t.label || "Tax"), rate_percent: moneyValue(t.rate_percent), amount: roundedMoney(t.amount), claimable: isClaimableTax(t.label) }));
+  const claimableTax = roundedMoney(taxes.filter(t => t.claimable).reduce((s, t) => s + t.amount, 0));
+  const otherTax = roundedMoney(taxes.filter(t => !t.claimable).reduce((s, t) => s + t.amount, 0));
+  const subtotal = roundedMoney(inv.subtotal);
+  const total = roundedMoney(inv.total);
+  const warnings = [];
+  if (Math.abs(subtotal + claimableTax + otherTax - total) > 0.02) warnings.push("Subtotal plus taxes doesn't equal the total. Please check the amounts.");
+  if (inv.currency && String(inv.currency).toUpperCase() !== "CAD") warnings.push("This invoice is in " + inv.currency + ", not CAD.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(inv.date || ""))) warnings.push("Couldn't read the date.");
+  if (inv.notes) warnings.push(String(inv.notes));
+  return {
+    kind: inv.kind === "income" ? "income" : "expense",
+    vendorOrCustomer: String(inv.vendor_or_customer || ""),
+    documentNumber: String(inv.document_number || ""),
+    date: /^\d{4}-\d{2}-\d{2}$/.test(String(inv.date || "")) ? inv.date : "",
+    currency: String(inv.currency || "CAD").toUpperCase(),
+    subtotal: subtotal,
+    taxes: taxes,
+    claimableTax: claimableTax,
+    otherTax: otherTax,
+    total: total,
+    // Expense amount = everything except claimable tax, so amount + GST/HST = what was actually charged.
+    expenseAmount: roundedMoney(total - claimableTax),
+    paid: inv.paid === true,
+    description: String(inv.description || "").slice(0, 90),
+    expenseCategory: EXPENSE_CATEGORIES.indexOf(inv.expense_category) >= 0 ? inv.expense_category : "Tech & Office",
+    incomeSource: INCOME_SOURCES.indexOf(inv.income_source) >= 0 ? inv.income_source : "Wholesale",
+    warnings: warnings
+  };
+}
+
+function parseInvoice(p) {
+  const props = PropertiesService.getScriptProperties();
+  const key = props.getProperty("ANTHROPIC_API_KEY");
+  if (!key) return { error: "invoice_reader_not_configured" };
+  const model = props.getProperty("INVOICE_MODEL") || INVOICE_MODEL_DEFAULT;
+
+  const mime = String(p.mime || "").toLowerCase();
+  const data = String(p.data || "");
+  if (!data) return { error: "invoice_missing_file" };
+  if (data.length > MAX_INVOICE_BASE64) return { error: "invoice_too_large" };
+
+  let fileBlock;
+  if (mime === "application/pdf") {
+    fileBlock = { type: "document", source: { type: "base64", media_type: "application/pdf", data: data } };
+  } else if (["image/jpeg", "image/png", "image/webp", "image/gif"].indexOf(mime) >= 0) {
+    fileBlock = { type: "image", source: { type: "base64", media_type: mime, data: data } };
+  } else {
+    return { error: "invoice_unsupported_type" };
+  }
+
+  const body = {
+    model: model,
+    max_tokens: 4000,
+    system: INVOICE_SYSTEM,
+    messages: [{ role: "user", content: [fileBlock, { type: "text", text: "Extract this document for bookkeeping." }] }],
+    output_config: { format: { type: "json_schema", schema: INVOICE_SCHEMA } }
+  };
+
+  const res = UrlFetchApp.fetch("https://api.anthropic.com/v1/messages", {
+    method: "post",
+    contentType: "application/json",
+    headers: { "x-api-key": key, "anthropic-version": ANTHROPIC_VERSION },
+    payload: JSON.stringify(body),
+    muteHttpExceptions: true
+  });
+  const status = res.getResponseCode();
+  let json;
+  try { json = JSON.parse(res.getContentText()); } catch (err) { json = {}; }
+  if (status !== 200) {
+    const msg = json && json.error && json.error.message ? json.error.message : "HTTP " + status;
+    return { error: "invoice_reader_failed: " + msg };
+  }
+  if (json.stop_reason === "refusal") return { error: "invoice_reader_failed: the document couldn't be read" };
+  const textBlock = (json.content || []).find(b => b.type === "text");
+  if (!textBlock) return { error: "invoice_reader_failed: empty answer" };
+  let inv;
+  try { inv = JSON.parse(textBlock.text); } catch (err) { return { error: "invoice_reader_failed: unreadable answer" }; }
+  return { ok: true, invoice: summariseInvoice(inv), model: model };
 }

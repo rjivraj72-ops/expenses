@@ -9,10 +9,20 @@ A phone-friendly finance tracker for The Granola Kid. It runs on GitHub Pages an
 
 ## GST
 
-New expenses get 5% GST by default. **Bank Fees** and **Debt Repayment** default to **No GST**. You can switch GST on or off for any single expense, both when you add it and when you edit it. Manager's Office → Data Checks flags:
+New expenses get 5% GST by default (or the exact amount when scanned from an invoice). **Bank Fees** and **Debt Repayment** default to **No GST**. You can switch GST on or off for any single expense, both when you add it and when you edit it. Manager's Office → Data Checks flags:
 
 - GST recorded on a fee, interest or loan payment
 - $0 GST on a purchase (this is fine if the vendor didn't charge GST)
+
+## Scan an invoice or receipt
+
+Tap **Scan invoice or receipt** at the top of the add form. Choose a PDF or take a photo, and the app fills in the expense or income for you to check. Bills with several taxes (GST, PST, out-of-province HST) are split automatically: GST/HST is claimable, PST is part of the cost. The invoice is attached as the receipt when you save. See `backend/README.md` for the one-time API key setup.
+
+You can also enter taxes by hand on any expense:
+- **GST → Split taxes (GST / HST / PST):** enter the subtotal before tax, then each tax from the invoice. GST + HST is saved as claimable GST; PST is added to the expense amount (it can't be claimed back). Amount + GST always equals the invoice total.
+- **GST → Exact amount:** type the claimable GST/HST yourself.
+
+Data Checks flags any expense whose GST is more than 5.5% of its amount, which usually means PST was added into the GST. Tap it and use Split taxes to fix it.
 
 ## Making changes
 
