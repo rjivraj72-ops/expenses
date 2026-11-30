@@ -24,6 +24,13 @@ You can also enter taxes by hand on any expense:
 
 Data Checks flags any expense whose GST is more than 5.5% of its amount, which usually means PST was added into the GST. Tap it and use Split taxes to fix it.
 
+## Screens
+
+The app is tuned for iPhone, Mac and the **iPhone Duo** foldable:
+- **Folded (cover screen) and Split View:** phone layout.
+- **Unfolded upright:** wide single column, with fields side by side.
+- **Unfolded sideways:** balances and stats in one row, a slim "This week" strip, and the add form beside your list. The add form scrolls on its own if it's taller than the screen. Production Order shows Add Customer Order on the left and Shopify, Order Window, Running Total and Send on the right.
+
 ## Making changes
 
 1. Make changes on a branch, not on `main`.
