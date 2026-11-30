@@ -546,6 +546,24 @@
    .scan-row { margin-bottom: 10px; }
    .scan-btn { min-height: 46px; }
  }
+ /* ===== Very short screens: iPhone 16 Pro Max / Plus sideways (~956×440pt) ===== */
+ @media (max-height: 520px) {
+   .pin-screen { padding: 8px 20px; }
+   .pin-screen .wordmark-lg { font-size: 1.6rem; margin-bottom: 2px; }
+   .pin-screen p { font-size: 13px !important; }
+   .pin-dots { margin: 8px 0 12px; }
+   .pin-pad { grid-template-columns: repeat(3, 58px); gap: 8px; }
+   .pin-pad button { width: 58px; height: 58px; font-size: 22px; }
+ }
+
+ @media (min-width: 768px) and (max-height: 520px) {
+   .app-header { min-height: 0; height: calc(50px + env(safe-area-inset-top)); }
+   .summary .bal-item, .stat-item { padding: 7px 6px; }
+   .summary .bal-item .amt { font-size: 1.3rem; }
+   .stat-val { font-size: 1rem; }
+   .week-alert { padding: 7px 14px; margin-bottom: 10px; }
+   .desktop-cols .col-form { max-height: calc(100dvh - 20px); }
+ }
 </style>
 </head>
 <body>

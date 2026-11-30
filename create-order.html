@@ -183,6 +183,16 @@
   @media (min-width: 560px) and (max-width: 759px) {
     .sku-grid { gap: 10px; }
   }
+
+  /* ===== Very short screens: iPhone 16 Pro Max / Plus sideways (~956×440pt) ===== */
+  @media (max-height: 520px) {
+    .pin-screen { padding: 8px 20px; }
+    .pin-screen .wordmark-lg { font-size: 1.6rem; margin-bottom: 2px; }
+    .pin-screen p { font-size: 13px !important; }
+    .pin-dots { margin: 8px 0 12px; }
+    .pin-pad { grid-template-columns: repeat(3, 58px); gap: 8px; }
+    .pin-pad button { width: 58px; height: 58px; font-size: 22px; }
+  }
 </style>
 </head>
 <body>
