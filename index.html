@@ -499,6 +499,71 @@
  #gstInfo { font-size: 0.9rem; line-height: 1.45; }
  .edit-sheet .tax-split { margin-top: 0; }
  .tax-hint { font-size: 0.9rem; color: var(--text); background: var(--pendingSoft); border-left: 4px solid var(--pending); border-radius: 8px; padding: 8px 10px; }
+ /* ===== iPhone Duo (v1.13) =====
+    Folded cover screen ≈ 466×678pt → phone layout.
+    Unfolded upright ≈ 626×890pt → wide single column.
+    Unfolded sideways ≈ 890×626pt → two columns with a compact top.
+    Split View (half the inner screen) ≈ 445pt wide → phone layout.
+    The unfolded screen's Dynamic Island sits at the side, so side padding respects safe areas. */
+ @media (min-width: 560px) and (max-width: 767px) {
+   #app { max-width: 720px; padding-left: max(20px, env(safe-area-inset-left)); padding-right: max(20px, env(safe-area-inset-right)); }
+   .entry-form-card .row { flex-direction: row; }
+   .entry-form-card .row > .field-group { flex: 1; }
+   .summary .bal-item .amt { font-size: 2.1rem; }
+   .stat-val { font-size: 1.2rem; }
+   .logo, .wordmark { font-size: 1.45rem; }
+ }
+ @media (min-width: 768px) {
+   #app { padding-left: max(32px, env(safe-area-inset-left)); padding-right: max(32px, env(safe-area-inset-right)); }
+   .header-area { margin-left: calc(-1 * max(32px, env(safe-area-inset-left))); margin-right: calc(-1 * max(32px, env(safe-area-inset-right))); padding-left: max(32px, env(safe-area-inset-left)); padding-right: max(32px, env(safe-area-inset-right)); }
+   /* The add form stays in view while the list scrolls, and scrolls on its own if it's taller than the screen. */
+   .desktop-cols .col-form { max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border-radius: 14px; }
+   .desktop-cols .col-form .card { margin-bottom: 0; }
+ }
+ @media (min-width: 1024px) {
+   #app { padding-left: max(48px, env(safe-area-inset-left)); padding-right: max(48px, env(safe-area-inset-right)); }
+   .header-area { margin-left: calc(-1 * max(48px, env(safe-area-inset-left))); margin-right: calc(-1 * max(48px, env(safe-area-inset-right))); padding-left: max(48px, env(safe-area-inset-left)); padding-right: max(48px, env(safe-area-inset-right)); }
+ }
+ /* Short, wide screens (Duo unfolded sideways): balances + stats in one row, slim weekly strip. */
+ @media (min-width: 768px) and (max-height: 760px) {
+   .header-area { padding-top: 10px; margin-bottom: 10px; }
+   .mode-tabs { margin: 6px 0 10px; }
+   .mode-tabs a { padding: 7px 8px; }
+   .summary { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 10px; padding-bottom: 8px; }
+   .summary .bal-row { margin-bottom: 0; gap: 10px; }
+   .summary .bal-item { padding: 10px 8px; display: flex; flex-direction: column; justify-content: center; }
+   .summary .bal-item.total-item { padding-top: 8px; }
+   .summary .bal-item .amt { font-size: 1.55rem; }
+   .stat-row { gap: 10px; }
+   .stat-item { display: flex; flex-direction: column; justify-content: center; padding: 10px 6px; }
+   .week-alert[style*="block"] { display: flex !important; }
+   .week-alert { flex-wrap: wrap; align-items: baseline; gap: 4px 18px; padding: 10px 16px; margin-bottom: 12px; }
+   .week-alert .wa-title { margin: 0; }
+   .week-alert .wa-amounts { font-size: 1.05rem; }
+   .week-alert .wa-overdue { margin: 0; padding: 0; border: 0; font-size: 1.05rem; }
+   .week-alert .wa-label { margin: 0 0 0 auto; }
+   .entry-form-card { padding: 14px; }
+   .scan-row { margin-bottom: 10px; }
+   .scan-btn { min-height: 46px; }
+ }
+ /* ===== Very short screens: iPhone 16 Pro Max / Plus sideways (~956×440pt) ===== */
+ @media (max-height: 520px) {
+   .pin-screen { padding: 8px 20px; }
+   .pin-screen .wordmark-lg { font-size: 1.6rem; margin-bottom: 2px; }
+   .pin-screen p { font-size: 13px !important; }
+   .pin-dots { margin: 8px 0 12px; }
+   .pin-pad { grid-template-columns: repeat(3, 58px); gap: 8px; }
+   .pin-pad button { width: 58px; height: 58px; font-size: 22px; }
+ }
+
+ @media (min-width: 768px) and (max-height: 520px) {
+   .app-header { min-height: 0; height: calc(50px + env(safe-area-inset-top)); }
+   .summary .bal-item, .stat-item { padding: 7px 6px; }
+   .summary .bal-item .amt { font-size: 1.3rem; }
+   .stat-val { font-size: 1rem; }
+   .week-alert { padding: 7px 14px; margin-bottom: 10px; }
+   .desktop-cols .col-form { max-height: calc(100dvh - 20px); }
+ }
 </style>
 </head>
 <body>
@@ -792,8 +857,8 @@ function updateDots() { document.querySelectorAll("#pinDots .dot").forEach((d, i
 document.addEventListener("keydown", e => { if (pinLocked) return; if (document.getElementById("pin-screen").style.display === "none") return; if (e.key >= "0" && e.key <= "9") pinKey(parseInt(e.key)); else if (e.key === "Backspace") pinDel(); });
 const $ = id => document.getElementById(id);
 // Bump these when you ship. CI checks ORDER_VERSION matches create-order.html.
-const APP_VERSION = "v1.12.0";
-const ORDER_VERSION = "v1.8.0";
+const APP_VERSION = "v1.13.0";
+const ORDER_VERSION = "v1.9.0";
 $("footerVersion").textContent = APP_VERSION;
 const API = "https://script.google.com/macros/s/AKfycbyTeqbHXcfc1aOKpZd3dFzbjQrKcKjhF2UjEDa0jhIp8dz7IEYQY9ZtDVmuEGMY6Qr0/exec";
 const API_TIMEOUT_MS = 18000;
