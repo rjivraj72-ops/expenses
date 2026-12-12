@@ -1,5 +1,11 @@
 # Fonts
 
-`fraunces-latin-800-normal.woff2` is **Fraunces** (ExtraBold, Latin), used for the wordmark, headings and big balances. It's from the Fraunces Project (Undercase Type) and licensed under the SIL Open Font License 1.1, which allows bundling it in this app: https://openfontlicense.org
+These are the same font family as Train & Fuel, stored in the repo so they work offline:
 
-All other text uses the device's system font (San Francisco on iPhone and Mac).
+| File | Font | Used for |
+|---|---|---|
+| `archivo-latin-wdth-normal.woff2` | **Archivo** (variable weight and width) | Wordmark, headings, big balances |
+| `atkinson-hyperlegible-latin-400/700-normal.woff2` | **Atkinson Hyperlegible** | Body text, buttons, inputs |
+| `ibm-plex-mono-latin-500/600-normal.woff2` | **IBM Plex Mono** | Small labels, dates, list amounts, number inputs |
+
+All three are licensed under the SIL Open Font License 1.1, which allows bundling them in this app: https://openfontlicense.org
