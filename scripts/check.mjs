@@ -48,6 +48,11 @@ if (orderVersionInIndex && orderFooter && orderVersionInIndex !== orderFooter) {
   fail(`Version mismatch: index.html says production is ${orderVersionInIndex}, create-order.html footer says ${orderFooter}`);
 }
 
+const orderPageConst = order.match(/const ORDER_PAGE_VERSION = "(v[\d.]+)"/)?.[1];
+if (orderPageConst && orderFooter && orderPageConst !== orderFooter) {
+  fail(`create-order.html: ORDER_PAGE_VERSION ${orderPageConst} doesn't match its footer ${orderFooter}`);
+}
+
 // 3. Both pages must point at the same backend.
 const api = html => html.match(/const API = "([^"]+)"/)?.[1];
 if (api(index) !== api(order)) fail("index.html and create-order.html use different API URLs");
