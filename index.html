@@ -707,6 +707,41 @@
  .update-bar span { flex: 1; }
  .update-bar button { width: auto; flex: 0 0 auto; min-height: 44px; padding: 10px 16px; border-radius: 12px; background: var(--accent); color: #fff; font-size: 16px; font-weight: 800; }
  html.dark .update-bar button { color: #101410; }
+
+ /* ===== Stacked layout (v1.17): add form on top, transactions below, at every width ===== */
+ .desktop-cols, .desktop-cols .col-form, .desktop-cols .col-list { display: block; position: static; max-height: none; overflow: visible; flex: none; width: 100%; }
+ .desktop-cols .col-form .card { margin-bottom: 0; }
+ .add-fab.show { display: inline-flex; }
+ .section-title { font-family: var(--f-display); font-stretch: 85%; font-weight: 800; font-size: 24px; line-height: 1.1; color: var(--text); margin: 6px 2px 12px; }
+ .col-list .section-title { margin-top: 28px; padding-top: 22px; border-top: 1px solid var(--border); }
+ /* One size system for the form and the list */
+ .entry-form-card { padding: 18px; }
+ .entry-form-card form { gap: 14px; }
+ input::placeholder { font-size: 17px; }
+ #gstInfo, .gst-info { font-size: 16px; font-family: var(--f-mono); font-weight: 600; }
+ .entry { padding: 16px 18px; }
+ .entry-desc { font-size: 18px; line-height: 1.3; }
+ .entry-amount { font-size: 19px; }
+ .entry-bottom, .entry-bottom > span { font-size: 15px; }
+ .entry-bottom { margin-top: 6px; }
+ .entry-actions .paid-badge, .entry-actions button, .due-badge { font-size: 15px; font-weight: 700; padding: 7px 12px; border-radius: 8px; }
+ .receipt-link { font-size: 15px; font-weight: 700; margin-top: 10px; }
+ .search-bar { font-size: 17px; }
+ .filter-row button { font-size: 16px; }
+ /* Touch screens have no hover, so the Paid/Receipt buttons always show */
+ @media (hover: none) { .entry-actions { opacity: 1 !important; } }
+ /* Wide screens (Duo unfolded, landscape, Mac): use the width inside the add form, keep it short */
+ @media (min-width: 560px) {
+   .entry-form-card .scan-btn { min-height: 52px; }
+   .entry-form-card .row { flex-direction: row; gap: 14px; }
+   .entry-form-card .row > .field-group { flex: 1; min-width: 0; }
+   .entry-form-card .row.pay-row .pay-select { flex: 0 0 calc(50% - 7px); }
+   .entry-form-card .row.pay-row .primary-action { flex: 1; align-self: flex-end; }
+ }
+ @media (min-width: 900px) {
+   .entry-form-card .scan-row { margin-bottom: 14px; }
+   .entry-list-wrap, #list-card { padding: 4px; }
+ }
 </style>
 </head>
 <body>
@@ -797,6 +832,7 @@
 <div class="week-alert" id="weekAlert" style="display:none"></div>
 <div class="desktop-cols">
 <div class="col-form">
+<h2 class="section-title">New entry</h2>
 <div class="card entry-form-card">
  <div class="scan-row">
    <button type="button" class="scan-btn" id="scanBtn" onclick="pickInvoice()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4"/><path d="M9.5 12h6M9.5 15.5h6"/><path d="M3.5 7V4.5a1 1 0 0 1 1-1H6M3.5 17v2.5a1 1 0 0 0 1 1H6"/></svg><span id="scanLabel">Scan invoice or receipt</span></button>
@@ -880,6 +916,7 @@
 </div>
 <button type="button" class="add-fab" id="addFab" onclick="jumpToAddForm()" aria-label="Add expense or income">＋ Add</button>
 <div class="col-list">
+<h2 class="section-title">Transactions</h2>
 <input class="search-bar" id="searchBar" placeholder="🔍 Search... (today, last week, co-packing, etc)" style="display:none" oninput="renderList()">
 <div class="filter-row" id="filterRow" style="display:none">
  <button class="active" id="filterUnpaidBtn" onclick="setFilter(false, this)">Unpaid</button>
@@ -1001,7 +1038,7 @@ function updateDots() { document.querySelectorAll("#pinDots .dot").forEach((d, i
 document.addEventListener("keydown", e => { if (pinLocked) return; if (document.getElementById("pin-screen").style.display === "none") return; if (e.key >= "0" && e.key <= "9") pinKey(parseInt(e.key)); else if (e.key === "Backspace") pinDel(); });
 const $ = id => document.getElementById(id);
 // Bump these when you ship. CI checks ORDER_VERSION matches create-order.html.
-const APP_VERSION = "v1.16.1";
+const APP_VERSION = "v1.17.0";
 const ORDER_VERSION = "v1.12.1";
 $("footerVersion").textContent = APP_VERSION;
 const API = "https://script.google.com/macros/s/AKfycbyTeqbHXcfc1aOKpZd3dFzbjQrKcKjhF2UjEDa0jhIp8dz7IEYQY9ZtDVmuEGMY6Qr0/exec";
