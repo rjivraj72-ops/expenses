@@ -299,6 +299,13 @@
   .order-line-actions button { font-size: 15px; min-height: 44px; padding: 8px 14px; }
   .reset-btn, .copy-btn { font-size: 17px; font-weight: 800; min-height: 50px; }
   .preview { font-size: 15px; }
+  /* ===== Easy-read numbers (v1.14) ===== */
+  .week-box .value, .total-row .count, .sku-item input { font-family: "Archivo", system-ui, sans-serif; font-stretch: 100%; font-weight: 800; font-variant-numeric: tabular-nums lining-nums; }
+  .week-box .value { font-size: 22px; }
+  .total-row { font-size: 18px; }
+  .total-row .count { font-size: 22px; }
+  .sku-item input { font-size: 20px; }
+  .week-box .label, .subtitle, .history-meta { color: var(--text) !important; font-size: 14px; letter-spacing: 0.06em; }
 </style>
 </head>
 <body>
@@ -382,7 +389,7 @@
 </div>
 </div>
 <a class="back-link" href="index.html" onclick="storeInternalNav()">Back to Granola Kid</a>
-<div class="footer"><div class="footer-tag">Every crunch creates change!</div>Made by Granola Kid · v1.13.0</div>
+<div class="footer"><div class="footer-tag">Every crunch creates change!</div>Made by Granola Kid · v1.14.0</div>
 </div>
 
 <script>
@@ -854,7 +861,7 @@ async function sendWhatsApp() {
 
 restoreDraft();
 
-const ORDER_PAGE_VERSION = "v1.13.0";
+const ORDER_PAGE_VERSION = "v1.14.0";
 // ---------- "New version" check ----------
 // GitHub Pages lets phones reuse a saved copy for ~10 minutes (home-screen apps can hold it longer).
 // On open and whenever the app comes back to the screen, ask for the live page and offer a one-tap update.

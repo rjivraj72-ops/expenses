@@ -742,6 +742,38 @@
    .entry-form-card .scan-row { margin-bottom: 14px; }
    .entry-list-wrap, #list-card { padding: 4px; }
  }
+
+ /* ===== Easy-read numbers (v1.18): full-width heavy digits, dark on light, bigger on wide screens ===== */
+ :root { --num-font: "Archivo", system-ui, sans-serif; }
+ .summary .bal-item .amt, .stat-val, .ytd-item .ytd-val, .wa-amounts, .wa-overdue, .wa-in, .wa-out, .sticky-bar .sb-val, .entry-amount, .detail-amt, .ir-amt, .pending-item .amt, .detail-list .amt, .calc-result b, .version-value {
+   font-family: var(--num-font); font-stretch: 100%; font-weight: 800; letter-spacing: 0; font-variant-numeric: tabular-nums lining-nums; }
+ /* Tiles: plain card with a thick colour bar on top; the amount itself is near-black (white in dark mode) */
+ .summary .bal-item, .stat-item { background: var(--card) !important; border: 1px solid var(--border) !important; border-top: 6px solid var(--border) !important; box-shadow: 0 1px 3px rgba(31,36,32,0.06); }
+ .summary .bal-item.cash-item { border-top-color: var(--cash) !important; }
+ .summary .bal-item.total-item { border-top-color: var(--oat) !important; }
+ .stat-item.stat-income { border-top-color: var(--accent) !important; }
+ .stat-item.stat-pending { border-top-color: var(--pending) !important; }
+ .stat-item.stat-expense { border-top-color: var(--expense) !important; }
+ .summary .bal-item .amt, .stat-item .stat-val, .stat-item.stat-income .stat-val, .stat-item.stat-pending .stat-val, .stat-item.stat-expense .stat-val, .summary .bal-item.cash-item .amt, .ytd-item .ytd-val { color: var(--text) !important; }
+ /* Labels: darker, a touch bigger, less spread out */
+ .field-label, .stat-lbl, .summary .bal-item .lbl, .ytd-item .ytd-lbl, .version-label, .filter-state, .date-header, .wa-title, .wa-overdue-label, .wa-label { color: var(--text) !important; font-size: 14px; letter-spacing: 0.06em; font-weight: 700; }
+ .summary .bal-item .lbl, .stat-lbl { margin-top: 6px; }
+ /* Sizes — phone */
+ .summary .bal-item .amt { font-size: 46px; line-height: 1; }
+ .stat-val { font-size: 30px; line-height: 1.05; }
+ .ytd-item .ytd-val { font-size: 30px; }
+ .wa-amounts, .wa-overdue { font-size: 24px; }
+ .wa-label { font-size: 15px; }
+ .entry-amount { font-size: 20px; }
+ .sticky-bar .sb-val { font-size: 20px; }
+ .detail-amt { font-size: 17px; }
+ /* Wide screens (Duo unfolded, Mac) */
+ @media (min-width: 560px) { .summary .bal-item .amt { font-size: 54px; } .stat-val { font-size: 36px; } }
+ @media (min-width: 768px) { .summary .bal-item .amt { font-size: 56px; } .stat-val { font-size: 40px; } .ytd-item .ytd-val { font-size: 34px; } .wa-amounts, .wa-overdue { font-size: 26px; } .entry-amount { font-size: 21px; } }
+ /* Short wide screens (sideways): one row of five tiles, still big; balances and stats get half the row each */
+ @media (min-width: 768px) and (max-height: 760px) { .summary { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; } }
+ @media (min-width: 768px) and (max-height: 760px) { .summary .bal-item .amt { font-size: 38px; } .stat-val { font-size: 34px; } .summary .bal-item, .stat-item { padding: 12px 8px !important; } }
+ @media (min-width: 768px) and (max-height: 520px) { .summary .bal-item .amt { font-size: 36px; } .stat-val { font-size: 28px; } }
 </style>
 </head>
 <body>
@@ -1038,8 +1070,8 @@ function updateDots() { document.querySelectorAll("#pinDots .dot").forEach((d, i
 document.addEventListener("keydown", e => { if (pinLocked) return; if (document.getElementById("pin-screen").style.display === "none") return; if (e.key >= "0" && e.key <= "9") pinKey(parseInt(e.key)); else if (e.key === "Backspace") pinDel(); });
 const $ = id => document.getElementById(id);
 // Bump these when you ship. CI checks ORDER_VERSION matches create-order.html.
-const APP_VERSION = "v1.17.1";
-const ORDER_VERSION = "v1.13.0";
+const APP_VERSION = "v1.18.0";
+const ORDER_VERSION = "v1.14.0";
 $("footerVersion").textContent = APP_VERSION;
 const API = "https://script.google.com/macros/s/AKfycbyTeqbHXcfc1aOKpZd3dFzbjQrKcKjhF2UjEDa0jhIp8dz7IEYQY9ZtDVmuEGMY6Qr0/exec";
 const API_TIMEOUT_MS = 18000;
@@ -1466,7 +1498,7 @@ async function fetchData() { updateSyncStatus("loading"); try { const json = awa
 // Tells the backend which transaction we mean, so a stale row number can't change the wrong one.
 function matchFor(e) { return { amount: moneyValue(e.amount), label: String((e.type === "income" ? e.customer : e.description) ?? "") }; }
 async function post(body, options) { updateSyncStatus("saving"); body.pin = validatedPin; const res = await apiFetch(body, { timeout: (options && options.timeout) || 22000, retries: options && options.retries }); let json = {}; try { json = await res.json(); } catch {} if (!res.ok || json.error) throw new Error(json.error || "Request failed"); return json; }
-function render() { const data = allData; const salesData = data.filter(e => e.type !== "income" || !isGstRefund(e)); const incPaid = data.filter(e => e.type === "income" && e.paid === "yes").reduce((s, e) => s + parseFloat(e.amount || 0), 0); const incPending = data.filter(e => e.type === "income" && e.paid !== "yes").reduce((s, e) => s + parseFloat(e.amount || 0), 0); const incTotal = incPaid + incPending; const salesIncTotal = salesData.filter(e => e.type === "income").reduce((s, e) => s + parseFloat(e.amount || 0), 0); const expPaid = data.filter(e => e.type === "expense" && e.paid === "yes").reduce((s, e) => s + bankExpenseAmount(e), 0); const expUnpaid = data.filter(e => e.type === "expense" && e.paid !== "yes").reduce((s, e) => s + bankExpenseAmount(e), 0); const expTotal = expPaid + expUnpaid; const rowCashBal = capital + incPaid - expPaid; const cashBal = sheetCashBalance !== null ? sheetCashBalance : rowCashBal; const totalBal = capital + incTotal - expTotal; animateValue($("cashBal"), prevCashBal, cashBal, 400, "$"); animateValue($("totalBal"), prevTotalBal, totalBal, 400, "$"); animateValue($("tinc"), prevIncTotal, salesIncTotal, 400, "$"); animateValue($("tpend"), prevPendTotal, incPending, 400, "$"); animateValue($("texp"), prevExpTotal, expTotal, 400, "$"); $("cashBal").style.color = cashBal >= 0 ? "var(--text)" : "var(--expense)"; $("totalBal").style.color = totalBal >= 0 ? "var(--text)" : "var(--expense)"; prevCashBal = cashBal; prevTotalBal = totalBal; prevIncTotal = salesIncTotal; prevPendTotal = incPending; prevExpTotal = expTotal; $("stickyCash").textContent = fmtMoney(cashBal); $("stickyCash").style.color = cashBal >= 0 ? "var(--text)" : "var(--expense)"; $("stickyTotal").textContent = fmtMoney(totalBal); $("empty").style.display = data.length ? "none" : "block"; $("list-card").style.display = data.length ? "block" : "none"; $("searchBar").style.display = data.length ? "block" : "none"; $("filterRow").style.display = data.length ? "flex" : "none"; $("filterState").style.display = data.length ? "block" : "none"; $("mgr-card").style.display = data.length ? "block" : "none"; renderList(); const nowDate = new Date(); const dayOfWeek = nowDate.getDay(); const monOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek; const thisMonday = new Date(nowDate); thisMonday.setDate(thisMonday.getDate() + monOffset); const thisSunday = new Date(thisMonday); thisSunday.setDate(thisSunday.getDate() + 6); const monStr = localDateStr(thisMonday); const sunStr = localDateStr(thisSunday); let weekOut = 0, weekIn = 0, overdueOut = 0, overdueIn = 0; const todayWk = localDateStr(new Date()); data.forEach(e => { if (e.paid === "yes") return; const d = fmtDate(e.date); if (!d) return; if (e.type === "expense" && String(e.category ?? "").includes("Co-Packing")) { const dueStr = addDaysLocal(d, 7); if (!dueStr) return; if (dueStr >= monStr && dueStr <= sunStr) weekOut += bankExpenseAmount(e); else if (dueStr < todayWk) overdueOut += bankExpenseAmount(e); } if (e.type === "income" && String(e.source ?? "").toLowerCase().includes("wholesale")) { const fDate = fmtDate(e.fulfilled) || fmtDate(e.date); if (!fDate) return; const dueStr = addDaysLocal(fDate, 14); if (!dueStr) return; if (dueStr >= monStr && dueStr <= sunStr) weekIn += parseFloat(e.amount || 0); else if (dueStr < todayWk) overdueIn += parseFloat(e.amount || 0); } }); if (weekOut > 0 || weekIn > 0 || overdueOut > 0 || overdueIn > 0) { let html = `<div class="wa-title">THIS WEEK</div><div class="wa-amounts"><span class="wa-out">-$${weekOut.toFixed(0)} out</span><span class="wa-sep">·</span><span class="wa-in">+$${weekIn.toFixed(0)} in</span></div>`; if (overdueOut > 0 || overdueIn > 0) { html += `<div class="wa-overdue"><span class="wa-overdue-label">OVERDUE</span>`; if (overdueOut > 0) html += `<span class="wa-out">-$${overdueOut.toFixed(0)}</span> `; if (overdueIn > 0) html += `<span class="wa-in">+$${overdueIn.toFixed(0)}</span>`; html += `</div>`; } html += `<div class="wa-label">${monStr.substring(5)} → ${sunStr.substring(5)} · Net 7 · Net 14</div>`; $("weekAlert").style.display = "block"; $("weekAlert").innerHTML = html; } else { $("weekAlert").style.display = "none"; } safeRenderMgr(); }
+function render() { setTimeout(fitNumbers, 0); const data = allData; const salesData = data.filter(e => e.type !== "income" || !isGstRefund(e)); const incPaid = data.filter(e => e.type === "income" && e.paid === "yes").reduce((s, e) => s + parseFloat(e.amount || 0), 0); const incPending = data.filter(e => e.type === "income" && e.paid !== "yes").reduce((s, e) => s + parseFloat(e.amount || 0), 0); const incTotal = incPaid + incPending; const salesIncTotal = salesData.filter(e => e.type === "income").reduce((s, e) => s + parseFloat(e.amount || 0), 0); const expPaid = data.filter(e => e.type === "expense" && e.paid === "yes").reduce((s, e) => s + bankExpenseAmount(e), 0); const expUnpaid = data.filter(e => e.type === "expense" && e.paid !== "yes").reduce((s, e) => s + bankExpenseAmount(e), 0); const expTotal = expPaid + expUnpaid; const rowCashBal = capital + incPaid - expPaid; const cashBal = sheetCashBalance !== null ? sheetCashBalance : rowCashBal; const totalBal = capital + incTotal - expTotal; animateValue($("cashBal"), prevCashBal, cashBal, 400, "$"); animateValue($("totalBal"), prevTotalBal, totalBal, 400, "$"); animateValue($("tinc"), prevIncTotal, salesIncTotal, 400, "$"); animateValue($("tpend"), prevPendTotal, incPending, 400, "$"); animateValue($("texp"), prevExpTotal, expTotal, 400, "$"); $("cashBal").style.color = cashBal >= 0 ? "var(--text)" : "var(--expense)"; $("totalBal").style.color = totalBal >= 0 ? "var(--text)" : "var(--expense)"; prevCashBal = cashBal; prevTotalBal = totalBal; prevIncTotal = salesIncTotal; prevPendTotal = incPending; prevExpTotal = expTotal; $("stickyCash").textContent = fmtMoney(cashBal); $("stickyCash").style.color = cashBal >= 0 ? "var(--text)" : "var(--expense)"; $("stickyTotal").textContent = fmtMoney(totalBal); $("empty").style.display = data.length ? "none" : "block"; $("list-card").style.display = data.length ? "block" : "none"; $("searchBar").style.display = data.length ? "block" : "none"; $("filterRow").style.display = data.length ? "flex" : "none"; $("filterState").style.display = data.length ? "block" : "none"; $("mgr-card").style.display = data.length ? "block" : "none"; renderList(); const nowDate = new Date(); const dayOfWeek = nowDate.getDay(); const monOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek; const thisMonday = new Date(nowDate); thisMonday.setDate(thisMonday.getDate() + monOffset); const thisSunday = new Date(thisMonday); thisSunday.setDate(thisSunday.getDate() + 6); const monStr = localDateStr(thisMonday); const sunStr = localDateStr(thisSunday); let weekOut = 0, weekIn = 0, overdueOut = 0, overdueIn = 0; const todayWk = localDateStr(new Date()); data.forEach(e => { if (e.paid === "yes") return; const d = fmtDate(e.date); if (!d) return; if (e.type === "expense" && String(e.category ?? "").includes("Co-Packing")) { const dueStr = addDaysLocal(d, 7); if (!dueStr) return; if (dueStr >= monStr && dueStr <= sunStr) weekOut += bankExpenseAmount(e); else if (dueStr < todayWk) overdueOut += bankExpenseAmount(e); } if (e.type === "income" && String(e.source ?? "").toLowerCase().includes("wholesale")) { const fDate = fmtDate(e.fulfilled) || fmtDate(e.date); if (!fDate) return; const dueStr = addDaysLocal(fDate, 14); if (!dueStr) return; if (dueStr >= monStr && dueStr <= sunStr) weekIn += parseFloat(e.amount || 0); else if (dueStr < todayWk) overdueIn += parseFloat(e.amount || 0); } }); if (weekOut > 0 || weekIn > 0 || overdueOut > 0 || overdueIn > 0) { let html = `<div class="wa-title">THIS WEEK</div><div class="wa-amounts"><span class="wa-out">-$${weekOut.toFixed(0)} out</span><span class="wa-sep">·</span><span class="wa-in">+$${weekIn.toFixed(0)} in</span></div>`; if (overdueOut > 0 || overdueIn > 0) { html += `<div class="wa-overdue"><span class="wa-overdue-label">OVERDUE</span>`; if (overdueOut > 0) html += `<span class="wa-out">-$${overdueOut.toFixed(0)}</span> `; if (overdueIn > 0) html += `<span class="wa-in">+$${overdueIn.toFixed(0)}</span>`; html += `</div>`; } html += `<div class="wa-label">${shortDate(monStr)} – ${shortDate(sunStr)} · Net 7 · Net 14</div>`; $("weekAlert").style.display = "block"; $("weekAlert").innerHTML = html; } else { $("weekAlert").style.display = "none"; } safeRenderMgr(); }
 function localDateStr(d) { const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, "0"), day = String(d.getDate()).padStart(2, "0"); return `${y}-${m}-${day}`; }
 function addDaysLocal(dateStr, days) { const d = new Date(`${dateStr}T12:00:00`); if (isNaN(d.getTime())) return ""; d.setDate(d.getDate() + days); return localDateStr(d); }
 function dayDiffLocal(dateStr) { const due = new Date(`${dateStr}T12:00:00`); const today = new Date(`${localDateStr(new Date())}T12:00:00`); if (isNaN(due.getTime())) return 0; return Math.round((due - today) / 86400000); }
@@ -1799,13 +1831,25 @@ function asText(row, fields) { fields.forEach(f => { const v = row[f]; row[f] = 
 // Big numbers stay big; a long one (e.g. $14,281.83 in a narrow tile) shrinks just enough to fit.
 function fitNumbers() {
  document.querySelectorAll(".stat-val, .summary .bal-item .amt, .ytd-item .ytd-val").forEach(el => {
+   if (el.dataset.short && el.textContent === el.dataset.short) el.textContent = el.dataset.full;
    el.style.fontSize = "";
    const box = el.parentElement; if (!box || !el.offsetWidth) return;
    const cs = getComputedStyle(box), room = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-   let size = parseFloat(getComputedStyle(el).fontSize), guard = 0;
-   while (el.scrollWidth > room + 0.5 && size > 14 && guard++ < 40) { size -= 1; el.style.fontSize = size + "px"; }
+   const start = parseFloat(getComputedStyle(el).fontSize);
+   const shrink = () => { let size = start, guard = 0; el.style.fontSize = ""; while (el.scrollWidth > room + 0.5 && size > 14 && guard++ < 40) { size -= 1; el.style.fontSize = size + "px"; } return size; };
+   // Big amounts in small tiles: drop the cents rather than shrink the text until it's hard to read
+   shrink(); el._fit = { shrink, start };
  });
+ // Income / Pending / Expenses tiles: if any amount would get small, show all three in whole dollars instead
+ const stats = [...document.querySelectorAll(".stat-val")].filter(el => el._fit && el.offsetWidth);
+ const tooSmall = stats.some(el => parseFloat(el.style.fontSize || el._fit.start) < Math.max(22, el._fit.start * 0.8));
+ if (tooSmall) stats.forEach(el => { if (/\.\d\d$/.test(el.textContent)) { el.dataset.full = el.textContent; el.title = el.textContent; el.textContent = el.textContent.replace(/\.\d\d$/, ""); el.dataset.short = el.textContent; } el._fit.shrink(); });
+ // Tiles in the same row share one size, so the row reads evenly
+ const evenUp = els => { els = els.filter(el => el.offsetWidth); if (els.length < 2) return; const min = Math.min(...els.map(el => parseFloat(getComputedStyle(el).fontSize))); els.forEach(el => { el.style.fontSize = min + "px"; }); };
+ evenUp([...document.querySelectorAll(".summary .bal-item .amt")]);
+ evenUp(stats);
 }
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitNumbers());
 let _fitTimer; window.addEventListener("resize", () => { clearTimeout(_fitTimer); _fitTimer = setTimeout(fitNumbers, 120); });
 function fmtDate(d) { if (!d) return ""; const s = String(d); if (s.length === 10) return s; const dt = new Date(s); if (isNaN(dt.getTime())) return s.substring(0, 10); return localDateStr(dt); }
 function showToast(msg) { const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2000); }
