@@ -604,6 +604,77 @@
  input[type="date"], #gstInfo, .rangeSnap, #rangeSnap { font-family: var(--f-mono); font-weight: 500; }
  @media (min-width: 768px) and (max-height: 760px) { .summary .bal-item .amt { font-size: 1.8rem; } }
  @media (min-width: 768px) and (max-height: 520px) { .summary .bal-item .amt { font-size: 1.5rem; } }
+
+ /* ===== Big & bold text (v1.15) — sizes matched to Train & Fuel's "Big & bold" ===== */
+ body { font-size: 17px; line-height: 1.45; }
+ button { font-size: 16px; }
+ input, select, textarea, .search-bar, .edit-sheet input, .edit-sheet select { font-size: 17px; }
+ .wordmark { font-size: 1.6rem; }
+ .sync-pill { font-size: 13px; }
+ @media (max-width: 420px) { .wordmark { font-size: 1.42rem; } .app-header-right { gap: 2px; } }
+ @media (max-width: 380px) { .app-header .wordmark { font-size: 1.28rem; } }
+ .mode-tabs a { font-size: 17px; padding: 12px 8px; }
+ .toggle label { font-size: 17px; padding: 12px 9px; font-weight: 700; }
+ #expBtn, #incBtn, .primary-action { min-height: 54px; font-size: 18px; font-weight: 800; }
+ .scan-btn { font-size: 17px; min-height: 56px; }
+ /* Labels (mono caps): 12px → 13px, bolder */
+ .field-label, .stat-lbl, .summary .bal-item .lbl, .ytd-item .ytd-lbl, .version-label, .filter-state, .date-header, .wa-title, .wa-overdue-label, .wa-label { font-size: 13px; letter-spacing: 0.12em; font-weight: 700; }
+ .field-label { margin-bottom: 6px; }
+ /* Numbers */
+ .summary .bal-item .amt { font-size: 44px; }
+ .stat-val { font-size: clamp(22px, 6.8vw, 30px); white-space: nowrap; }
+ .ytd-item .ytd-val { font-size: clamp(24px, 7.2vw, 32px); }
+ .wa-amounts, .wa-overdue { font-size: 22px; }
+ .version-value { font-size: 18px; }
+ /* List */
+ .search-bar { padding: 12px 14px; }
+ .filter-row button { font-size: 15px; padding: 9px 16px; min-height: 42px; }
+ .entry-desc { font-size: 17px; }
+ .entry-amount { font-size: 18px; }
+ .entry-bottom, .entry-bottom > span { font-size: 14px; }
+ .entry-actions button, .entry-actions .paid-badge { font-size: 14px; }
+ /* Manager's Office */
+ .mgr-title { font-size: 28px; }
+ .mgr-section .sec-label { font-size: 20px; }
+ .mgr-section { padding: 18px 2px; }
+ .date-toggle button { font-size: 16px; padding: 10px 16px; }
+ .cat-detail, .detail-row, .pending-item { font-size: 15px; }
+ .detail-meta { font-size: 13px; }
+ .detail-empty { font-size: 15px; }
+ .pending-item button { font-size: 14px; padding: 8px 12px; }
+ #gstInfo, .gst-info { font-size: 15px; }
+ .mgr-error { font-size: 16px; }
+ /* Invoice review, tools, toasts, footer */
+ .invoice-review { font-size: 16px; }
+ .ir-label { font-size: 15px; }
+ .ir-pill, .tax-tag { font-size: 12px; }
+ .ir-saved, .ir-warn { font-size: 15px; }
+ .ir-attach { font-size: 14px; }
+ .tools-menu button { font-size: 17px; }
+ .toast { font-size: 16px; }
+ .footer { font-size: 14px; }
+ .footer-tag { font-size: 20px; }
+ .sticky-bar .sb-title { font-size: 19px; }
+ .sticky-bar .sb-val { font-size: 18px; }
+ .pin-screen p { font-size: 16px; }
+ /* Short, wide screens (Duo unfolded sideways, Pro Max sideways): keep the compact top section compact */
+ @media (min-width: 768px) and (max-height: 760px) {
+   .summary .bal-item .amt { font-size: 32px; }
+   .stat-val { font-size: 22px; }
+   .wa-amounts, .wa-overdue { font-size: 18px; }
+   .mode-tabs a { padding: 8px; }
+ }
+ @media (min-width: 768px) and (max-height: 520px) {
+   .summary .bal-item .amt { font-size: 26px; }
+   .stat-val { font-size: 19px; }
+   .pin-screen p { font-size: 14px !important; }
+ }
+ .stat-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+ .stat-item, .summary .bal-item, .ytd-item { min-width: 0; }
+ .summary .bal-item { flex: 1 1 0; }
+ @media (min-width: 768px) { .stat-val { font-size: 28px; } }
+ @media (min-width: 768px) and (max-height: 760px) { .stat-val { font-size: 22px; } }
+ @media (min-width: 768px) and (max-height: 520px) { .stat-val { font-size: 19px; } }
 </style>
 </head>
 <body>
@@ -898,8 +969,8 @@ function updateDots() { document.querySelectorAll("#pinDots .dot").forEach((d, i
 document.addEventListener("keydown", e => { if (pinLocked) return; if (document.getElementById("pin-screen").style.display === "none") return; if (e.key >= "0" && e.key <= "9") pinKey(parseInt(e.key)); else if (e.key === "Backspace") pinDel(); });
 const $ = id => document.getElementById(id);
 // Bump these when you ship. CI checks ORDER_VERSION matches create-order.html.
-const APP_VERSION = "v1.14.0";
-const ORDER_VERSION = "v1.10.0";
+const APP_VERSION = "v1.15.0";
+const ORDER_VERSION = "v1.11.0";
 $("footerVersion").textContent = APP_VERSION;
 const API = "https://script.google.com/macros/s/AKfycbyTeqbHXcfc1aOKpZd3dFzbjQrKcKjhF2UjEDa0jhIp8dz7IEYQY9ZtDVmuEGMY6Qr0/exec";
 const API_TIMEOUT_MS = 18000;
@@ -1390,7 +1461,7 @@ function renderList() {
 function initSwipe() { document.querySelectorAll(".swipe-entry").forEach(wrap => { const entryEl = wrap.querySelector(".entry"); let startX = 0, startY = 0, dx = 0, locked = false, direction = null; wrap.addEventListener("touchstart", e => { startX = e.touches[0].clientX; startY = e.touches[0].clientY; dx = 0; locked = false; direction = null; entryEl.style.transition = "none"; }, { passive: true }); wrap.addEventListener("touchmove", e => { const cx = e.touches[0].clientX, cy = e.touches[0].clientY; if (!direction) { const ax = Math.abs(cx - startX), ay = Math.abs(cy - startY); if (ax < 8 && ay < 8) return; direction = ax > ay ? "h" : "v"; if (direction === "v") { locked = true; return; } } if (locked) return; e.preventDefault(); dx = Math.max(0, Math.min(120, cx - startX)); entryEl.style.transform = `translateX(${dx}px)`; wrap.classList.toggle("swiping-right", dx > 30); }, { passive: false }); wrap.addEventListener("touchend", () => { entryEl.style.transition = "transform 0.2s"; entryEl.style.transform = ""; wrap.classList.remove("swiping-right", "swiping-left"); const idx = parseInt(wrap.dataset.idx); if (dx > 100) { swipeHandled = true; haptic(20); markPaid(idx, new Event("swipe")); } dx = 0; }, { passive: true }); }); }
 let mgrRange = "ytd", pieSlices = [];
 function setRange(r, el) { mgrRange = r; document.querySelectorAll(".date-toggle button").forEach(b => b.classList.remove("active")); el.classList.add("active"); $("dateRange").style.display = r === "custom" ? "flex" : "none"; if (r === "custom") { const yr = new Date().getFullYear(); if (!$("mgrFrom").value) $("mgrFrom").value = `${yr}-01-01`; if (!$("mgrTo").value) $("mgrTo").value = localDateStr(new Date()); } safeRenderMgr(); }
-function toggleSec(id) { haptic(); $(id).classList.toggle("open"); $(id + "Arrow").classList.toggle("open"); }
+function toggleSec(id) { haptic(); $(id).classList.toggle("open"); $(id + "Arrow").classList.toggle("open");  setTimeout(fitNumbers, 0); }
 function getMgrData() { const yr = new Date().getFullYear().toString(); return allData.filter(e => { const d = fmtDate(e.date); if (mgrRange === "ytd") return d.startsWith(yr); if (mgrRange === "all") return true; return d >= ($("mgrFrom").value || "0000") && d <= ($("mgrTo").value || "9999"); }); }
 function fmtMoney(n) { n = Number(n) || 0; return (n < -0.004 ? "-" : "") + "$" + Math.abs(n).toLocaleString("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function moneyText(value) { return fmtMoney(moneyValue(value)); }
@@ -1496,7 +1567,7 @@ function renderVersionStatus() {
 }
 function safeRenderMgr() {
  const box = $("mgrError");
- try { renderMgr(); if (box) box.hidden = true; }
+ try { renderMgr(); if (box) box.hidden = true; setTimeout(fitNumbers, 0); setTimeout(fitNumbers, 650); }
  catch (err) {
    console.error("Manager's Office:", err);
    if (box) { box.hidden = false; box.innerHTML = `<b>Some Manager's Office numbers couldn't be worked out.</b> Tap Refresh to try again. If this keeps happening, send a screenshot of this message.<div class="mgr-error-detail">${esc(String(err && err.message || err))}</div>`; }
@@ -1655,6 +1726,17 @@ function jumpToAddForm() {
 const INCOME_TEXT = ["source", "customer", "paid", "receipt", "fulfilled"];
 const EXPENSE_TEXT = ["description", "category", "paid", "receipt"];
 function asText(row, fields) { fields.forEach(f => { const v = row[f]; row[f] = v === null || v === undefined ? "" : String(v); }); return row; }
+// Big numbers stay big; a long one (e.g. $14,281.83 in a narrow tile) shrinks just enough to fit.
+function fitNumbers() {
+ document.querySelectorAll(".stat-val, .summary .bal-item .amt, .ytd-item .ytd-val").forEach(el => {
+   el.style.fontSize = "";
+   const box = el.parentElement; if (!box || !el.offsetWidth) return;
+   const cs = getComputedStyle(box), room = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+   let size = parseFloat(getComputedStyle(el).fontSize), guard = 0;
+   while (el.scrollWidth > room + 0.5 && size > 14 && guard++ < 40) { size -= 1; el.style.fontSize = size + "px"; }
+ });
+}
+let _fitTimer; window.addEventListener("resize", () => { clearTimeout(_fitTimer); _fitTimer = setTimeout(fitNumbers, 120); });
 function fmtDate(d) { if (!d) return ""; const s = String(d); if (s.length === 10) return s; const dt = new Date(s); if (isNaN(dt.getTime())) return s.substring(0, 10); return localDateStr(dt); }
 function showToast(msg) { const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2000); }
 let refreshing = false;

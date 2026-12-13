@@ -220,6 +220,42 @@
    .week-box .value { font-family: var(--f-display); font-stretch: 80%; font-weight: 800; font-size: 1.15rem; }
    .pin-pad button { font-family: var(--f-display); font-stretch: 80%; font-weight: 700; }
    .total-row .count, .preview { font-family: var(--f-mono); }
+
+  /* ===== Big & bold text (v1.11) — sizes matched to Train & Fuel's "Big & bold" ===== */
+  body { font-size: 17px; line-height: 1.45; }
+  input, select, textarea { font-size: 17px; }
+  .wordmark { font-size: 1.5rem; }
+  .wordmark-lg { font-size: 2.5rem; }
+  h1 { font-size: 34px; }
+  .subtitle { font-size: 13px; letter-spacing: 0.05em; }
+  .mode-tabs a { font-size: 17px; padding: 12px 8px; }
+  .card-title { font-size: 22px; margin-bottom: 12px; }
+  .shopify-btn { font-size: 18px; padding: 14px; }
+  .week-box .label { font-size: 13px; letter-spacing: 0.12em; }
+  .week-box .value { font-size: 20px; }
+  .sku-label { font-size: 17px; font-weight: 700; }
+  .sku-item input { font-size: 18px; width: 56px; padding: 10px 4px; }
+  #addOrderBtn, #sendBtn, .primary-btn { min-height: 54px; font-size: 18px; font-weight: 800; }
+  button { font-size: 16px; }
+  .total-row { font-size: 17px; padding: 10px 0; }
+  .order-log, .history-meta, .draft-status { font-size: 14px; }
+  .order-line-actions button { font-size: 14px; min-height: 40px; padding: 8px 12px; }
+  .preview { font-size: 15px; }
+  .reset-btn { font-size: 15px; padding: 12px; }
+  .back-link { font-size: 16px; }
+  .footer { font-size: 14px; }
+  .footer-tag { font-size: 20px; }
+  .pin-screen p { font-size: 16px; }
+  .sku-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sku-item { min-width: 0; }
+  .sku-label { min-width: 0; overflow-wrap: anywhere; }
+  @media (max-width: 430px) {
+    .sku-label { font-size: 16px; }
+    .sku-item { padding: 8px 6px 8px 8px; gap: 4px; }
+    .sku-item input { width: 48px; font-size: 17px; }
+  }
+  @media (min-width: 760px) and (max-height: 760px) { .header-area h1 { font-size: 26px; } }
+  @media (max-height: 520px) { .pin-screen p { font-size: 14px !important; } }
 </style>
 </head>
 <body>
@@ -303,7 +339,7 @@
 </div>
 </div>
 <a class="back-link" href="index.html" onclick="storeInternalNav()">Back to Granola Kid</a>
-<div class="footer"><div class="footer-tag">Every crunch creates change!</div>Made by Granola Kid · v1.10.0</div>
+<div class="footer"><div class="footer-tag">Every crunch creates change!</div>Made by Granola Kid · v1.11.0</div>
 </div>
 
 <script>
