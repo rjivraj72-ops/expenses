@@ -371,7 +371,7 @@
 </div>
 </div>
 <a class="back-link" href="index.html" onclick="storeInternalNav()">Back to Granola Kid</a>
-<div class="footer"><div class="footer-tag">Every crunch creates change!</div>Made by Granola Kid · v1.12.0</div>
+<div class="footer"><div class="footer-tag">Every crunch creates change!</div>Made by Granola Kid · v1.12.1</div>
 </div>
 
 <script>
@@ -531,7 +531,8 @@ document.addEventListener("keydown", e => {
   else if (e.key === "Backspace") pinDel();
 });
 
-(async function restoreSession() {
+// Runs once the whole page has loaded (see the call at the end), so everything it needs exists.
+async function restoreSession() {
   const pin = sessionStorage.getItem("gk-auth-pin") || consumeInternalNavPin();
   if (!pin) return;
   unlockApp(pin);
@@ -543,7 +544,7 @@ document.addEventListener("keydown", e => {
   } catch {
     // Keep the current tab unlocked if Google Apps Script is just slow/offline.
   }
-})();
+}
 
 function localDateStr(d) {
   const y = d.getFullYear();
@@ -842,7 +843,7 @@ async function sendWhatsApp() {
 
 restoreDraft();
 
-const ORDER_PAGE_VERSION = "v1.12.0";
+const ORDER_PAGE_VERSION = "v1.12.1";
 // ---------- "New version" check ----------
 // GitHub Pages lets phones reuse a saved copy for ~10 minutes (home-screen apps can hold it longer).
 // On open and whenever the app comes back to the screen, ask for the live page and offer a one-tap update.
@@ -866,6 +867,9 @@ async function checkForUpdate() {
 checkForUpdate();
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkForUpdate(); });
 setInterval(checkForUpdate, 30 * 60 * 1000);
+
+// Auto sign-in when switching between Finance and Production Order. Must stay last.
+restoreSession();
 </script>
 </body>
 </html>

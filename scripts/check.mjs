@@ -21,6 +21,14 @@ for (const page of pages) {
   });
 }
 
+// 1a. Auto sign-in must run last: it renders the app, and code it uses may be defined further down.
+for (const page of pages) {
+  const html = read(page);
+  const last = html.slice(0, html.lastIndexOf("</script>")).trimEnd();
+  if (/\(async function restoreSession\(/.test(html)) fail(`${page}: restoreSession must not run immediately; call it at the end of the last script`);
+  if (!last.endsWith("restoreSession();")) fail(`${page}: restoreSession(); must be the last statement of the last script`);
+}
+
 // 1b. No function defined twice in the same page (the second silently replaces the first).
 for (const page of pages) {
   const names = [...read(page).matchAll(/^\s*(?:async\s+)?function\s+([A-Za-z0-9_$]+)\s*\(/gm)].map(m => m[1]);

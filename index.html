@@ -1001,8 +1001,8 @@ function updateDots() { document.querySelectorAll("#pinDots .dot").forEach((d, i
 document.addEventListener("keydown", e => { if (pinLocked) return; if (document.getElementById("pin-screen").style.display === "none") return; if (e.key >= "0" && e.key <= "9") pinKey(parseInt(e.key)); else if (e.key === "Backspace") pinDel(); });
 const $ = id => document.getElementById(id);
 // Bump these when you ship. CI checks ORDER_VERSION matches create-order.html.
-const APP_VERSION = "v1.16.0";
-const ORDER_VERSION = "v1.12.0";
+const APP_VERSION = "v1.16.1";
+const ORDER_VERSION = "v1.12.1";
 $("footerVersion").textContent = APP_VERSION;
 const API = "https://script.google.com/macros/s/AKfycbyTeqbHXcfc1aOKpZd3dFzbjQrKcKjhF2UjEDa0jhIp8dz7IEYQY9ZtDVmuEGMY6Qr0/exec";
 const API_TIMEOUT_MS = 18000;
@@ -1126,7 +1126,8 @@ function unlockApp(pin, json) {
  else if (json) applyData(json);
 }
 
-(async function restoreSession() {
+// Runs once the whole page has loaded (see the call at the end), so everything it needs exists.
+async function restoreSession() {
  const pin = sessionStorage.getItem("gk-auth-pin") || consumeInternalNavPin();
  if (!pin) return;
  const cached = readCachedData();
@@ -1142,7 +1143,7 @@ function unlockApp(pin, json) {
  } catch {
    fetchData();
  }
-})();
+}
 
 function setFilter(show, el) {
  setPaidFilter(show);
@@ -1812,6 +1813,9 @@ async function checkForUpdate() {
 checkForUpdate();
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkForUpdate(); });
 setInterval(checkForUpdate, 30 * 60 * 1000);
+
+// Auto sign-in when switching between Finance and Production Order. Must stay last.
+restoreSession();
 </script>
 </body>
 </html>
