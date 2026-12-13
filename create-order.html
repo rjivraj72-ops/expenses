@@ -288,6 +288,17 @@
   .update-bar span { flex: 1; }
   .update-bar button { width: auto; flex: 0 0 auto; min-height: 44px; padding: 10px 16px; border-radius: 12px; background: var(--accent); color: #fff; font-size: 16px; font-weight: 800; }
   html.dark .update-bar button { color: #101410; }
+
+  /* ===== Stacked layout (v1.13): one section after another at every width, like Finance ===== */
+  .order-cols, .order-col { display: block; }
+  .order-cols .card, .order-cols .card-add, .order-cols .card:not(.card-add) { grid-column: auto; grid-row: auto; }
+  @media (min-width: 560px) { .sku-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (min-width: 900px) { .sku-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+  .order-log, .history-meta { font-size: 16px; }
+  .draft-status { font-size: 14px; }
+  .order-line-actions button { font-size: 15px; min-height: 44px; padding: 8px 14px; }
+  .reset-btn, .copy-btn { font-size: 17px; font-weight: 800; min-height: 50px; }
+  .preview { font-size: 15px; }
 </style>
 </head>
 <body>
@@ -371,7 +382,7 @@
 </div>
 </div>
 <a class="back-link" href="index.html" onclick="storeInternalNav()">Back to Granola Kid</a>
-<div class="footer"><div class="footer-tag">Every crunch creates change!</div>Made by Granola Kid · v1.12.1</div>
+<div class="footer"><div class="footer-tag">Every crunch creates change!</div>Made by Granola Kid · v1.13.0</div>
 </div>
 
 <script>
@@ -843,7 +854,7 @@ async function sendWhatsApp() {
 
 restoreDraft();
 
-const ORDER_PAGE_VERSION = "v1.12.1";
+const ORDER_PAGE_VERSION = "v1.13.0";
 // ---------- "New version" check ----------
 // GitHub Pages lets phones reuse a saved copy for ~10 minutes (home-screen apps can hold it longer).
 // On open and whenever the app comes back to the screen, ask for the live page and offer a one-tap update.
