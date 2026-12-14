@@ -100,7 +100,8 @@ function getIncomeRows() {
     amount: r[3],
     paid: r[4],
     receipt: r[5],
-    fulfilled: r[6] || ""
+    fulfilled: r[6] || "",
+    signed: r[7] || ""
   }));
 }
 
@@ -199,7 +200,8 @@ function buildPayload() {
     orders: orders,
     gstPaidYtd: summary.gstPaidYtd,
     cashBalance: summary.cashBalance,
-    summary: summary
+    summary: summary,
+    features: ["signed"]
   };
 }
 
@@ -344,7 +346,19 @@ function handleChange(p) {
   }
 
   if (p.action === "receipt") {
-    const link = saveReceipt(sheet, p.row, p.type, { data: p.data, mime: p.mime, filename: p.filename });
+    const file = { data: p.data, mime: p.mime, filename: p.filename };
+    // Wholesale: the signed delivery invoice goes in its own column (H), next to the scanned order (F).
+    if (p.slot === "signed") {
+      if (p.type !== "income") return { error: "bad_request" };
+      if (!sheet.getRange(1, 8).getValue()) sheet.getRange(1, 8).setValue("Signed Invoice");
+      const link = saveFile(file);
+      sheet.getRange(p.row, 8).setValue(link);
+      // Delivery day starts the Net 14 clock, unless a shipped date is already set.
+      const shipDate = /^\d{4}-\d{2}-\d{2}$/.test(String(p.shipDate || "")) ? p.shipDate : "";
+      if (shipDate && !sheet.getRange(p.row, 7).getValue()) sheet.getRange(p.row, 7).setValue(shipDate);
+      return { ok: true, link: link };
+    }
+    const link = saveReceipt(sheet, p.row, p.type, file);
     return { ok: true, link: link };
   }
 
@@ -367,11 +381,15 @@ function handleChange(p) {
 
 // ---------- Receipts ----------
 
-function saveReceipt(sheet, row, type, r) {
+function saveFile(r) {
   const blob = Utilities.newBlob(Utilities.base64Decode(r.data), r.mime, r.filename);
   const file = getFolder().createFile(blob);
   file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-  const link = "https://drive.google.com/uc?id=" + file.getId();
+  return "https://drive.google.com/uc?id=" + file.getId();
+}
+
+function saveReceipt(sheet, row, type, r) {
+  const link = saveFile(r);
   sheet.getRange(row, type === "income" ? 6 : 8).setValue(link);
   return link;
 }

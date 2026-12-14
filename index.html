@@ -774,6 +774,13 @@
  @media (min-width: 768px) and (max-height: 760px) { .summary { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; } }
  @media (min-width: 768px) and (max-height: 760px) { .summary .bal-item .amt { font-size: 38px; } .stat-val { font-size: 34px; } .summary .bal-item, .stat-item { padding: 12px 8px !important; } }
  @media (min-width: 768px) and (max-height: 520px) { .summary .bal-item .amt { font-size: 36px; } .stat-val { font-size: 28px; } }
+
+ /* ===== Signed delivery invoice (v1.19) ===== */
+ .entry-actions .sign-btn { border: 2px solid var(--accent) !important; color: var(--accent) !important; background: transparent !important; }
+ .entry-actions .sign-btn.done { background: var(--accent) !important; color: #fff !important; }
+ .doc-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+ .doc-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--input); color: var(--text); font-size: 16px; font-weight: 700; text-decoration: none; }
+ .doc-link.signed { border-color: var(--accent); color: var(--accent); }
 </style>
 </head>
 <body>
@@ -1070,7 +1077,7 @@ function updateDots() { document.querySelectorAll("#pinDots .dot").forEach((d, i
 document.addEventListener("keydown", e => { if (pinLocked) return; if (document.getElementById("pin-screen").style.display === "none") return; if (e.key >= "0" && e.key <= "9") pinKey(parseInt(e.key)); else if (e.key === "Backspace") pinDel(); });
 const $ = id => document.getElementById(id);
 // Bump these when you ship. CI checks ORDER_VERSION matches create-order.html.
-const APP_VERSION = "v1.18.0";
+const APP_VERSION = "v1.19.0";
 const ORDER_VERSION = "v1.14.0";
 $("footerVersion").textContent = APP_VERSION;
 const API = "https://script.google.com/macros/s/AKfycbyTeqbHXcfc1aOKpZd3dFzbjQrKcKjhF2UjEDa0jhIp8dz7IEYQY9ZtDVmuEGMY6Qr0/exec";
@@ -1176,6 +1183,7 @@ function applyData(json) {
  writeCachedData(json);
  capital = parseFloat(json.capital) || 0;
  pricing = json.pricing || {};
+ signedSupported = Array.isArray(json.features) && json.features.includes("signed");
  cashWaveData = (json.cashWave || []).map(r => asText({ ...r }, ["notes"]));
  orderHistoryData = json.orders || json.orderHistory || [];
  sheetGstPaidYtd = optionalMoney(json.gstPaidYtd, json.gstYtd, json.gstPaid2026, json.gstSummary && json.gstSummary.ytd);
@@ -1552,10 +1560,14 @@ function renderList() {
    }
 
    const receiptUrl = safeUrl(e.receipt);
+   const isWholesale = e.type === "income" && String(e.source ?? "").toLowerCase().includes("wholesale");
+   const signedUrl = isWholesale ? safeUrl(e.signed) : "";
+   const signBtn = isWholesale && signedSupported ? `<button class="sign-btn${signedUrl ? " done" : ""}" onclick="attachSigned(${i}, event)" title="${signedUrl ? "Replace the signed invoice" : "Attach the signed invoice"}">${signedUrl ? "✓ Signed" : "Signed"}</button>` : "";
+   const docLinks = isWholesale && (receiptUrl || signedUrl) ? `<div class="doc-links">${receiptUrl ? `<a class="doc-link" href="${esc(receiptUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📄 Order</a>` : ""}${signedUrl ? `<a class="doc-link signed" href="${esc(signedUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">✍️ Signed invoice</a>` : ""}</div>` : "";
    const statusBadge = dueLabel ? `<span class="due-badge ${dueClass}">${dueLabel}</span>` : "";
    const remindBtn = dueClass === "overdue" && e.type === "income" ? `<button onclick="remind(${i}, event)" title="Send payment reminder email" style="background:var(--expense) !important;color:#fff !important;font-size:11px !important;padding:3px 8px !important;border-radius:6px !important">Remind</button>` : "";
 
-   html += `<div class="swipe-entry" data-idx="${i}"><div class="swipe-action swipe-action-left">Paid</div><div class="entry ${e.type === 'income' ? 'inc-row' : 'exp-row'}${e.paid === 'yes' ? ' paid-entry' : ''}" onclick="edit(${i})"><div class="entry-top"><span class="entry-desc">${desc}</span><span class="entry-amount ${e.type === 'income' ? 'inc' : 'exp'}">${e.type === 'income' ? '+' : '-'}${fmtMoney(amt)}</span></div><div class="entry-bottom"><span>${meta}</span><div class="entry-actions">${statusBadge}<span class="paid-badge ${e.paid === 'yes' ? 'yes' : 'no'}" onclick="${e.paid === 'yes' ? '' : `markPaid(${i}, event)`}">${e.paid === 'yes' ? 'Paid' : 'Unpaid'}</span><button onclick="cam(${i}, event)" title="Upload receipt">${e.receipt ? 'Img' : 'Rcpt'}</button>${remindBtn}</div></div>${receiptUrl ? `<a href="${esc(receiptUrl)}" target="_blank" rel="noopener"><img class="receipt-thumb" src="${esc(receiptUrl)}" alt="Receipt" onerror="this.outerHTML='<span class=\\'receipt-link\\'>View Receipt</span>'"></a>` : ''}</div></div>`;
+   html += `<div class="swipe-entry" data-idx="${i}"><div class="swipe-action swipe-action-left">Paid</div><div class="entry ${e.type === 'income' ? 'inc-row' : 'exp-row'}${e.paid === 'yes' ? ' paid-entry' : ''}" onclick="edit(${i})"><div class="entry-top"><span class="entry-desc">${desc}</span><span class="entry-amount ${e.type === 'income' ? 'inc' : 'exp'}">${e.type === 'income' ? '+' : '-'}${fmtMoney(amt)}</span></div><div class="entry-bottom"><span>${meta}</span><div class="entry-actions">${statusBadge}<span class="paid-badge ${e.paid === 'yes' ? 'yes' : 'no'}" onclick="${e.paid === 'yes' ? '' : `markPaid(${i}, event)`}">${e.paid === 'yes' ? 'Paid' : 'Unpaid'}</span><button onclick="cam(${i}, event)" title="${isWholesale ? "Upload the order" : "Upload receipt"}">${isWholesale ? (e.receipt ? "Order ✓" : "Order") : (e.receipt ? 'Img' : 'Rcpt')}</button>${signBtn}${remindBtn}</div></div>${docLinks}${receiptUrl && !docLinks ? `<a href="${esc(receiptUrl)}" target="_blank" rel="noopener"><img class="receipt-thumb" src="${esc(receiptUrl)}" alt="Receipt" onerror="this.outerHTML='<span class=\\'receipt-link\\'>View Receipt</span>'"></a>` : ''}</div></div>`;
  });
  $("list").innerHTML = html;
  initSwipe();
@@ -1648,6 +1660,11 @@ function buildDataChecks() {
    }
  });
  Object.keys(seen).forEach(key => { if (seen[key] > 1) checks.push({ level: "warn", text: `Possible duplicate transaction (${seen[key]} matches)` }); });
+ if (signedSupported) {
+   const since = addDaysLocal(localDateStr(new Date()), -90);
+   const missing = allData.filter(e => e.type === "income" && String(e.source ?? "").toLowerCase().includes("wholesale") && fmtDate(e.fulfilled) && fmtDate(e.fulfilled) >= since && !e.signed);
+   if (missing.length) checks.push({ level: "warn", text: `${missing.length} shipped wholesale order${missing.length > 1 ? "s have" : " has"} no signed invoice: ${missing.slice(0, 3).map(e => e.customer || shortDate(e.date)).join(", ")}${missing.length > 3 ? "…" : ""}. Tap Signed on the order to attach it.` });
+ }
  return checks;
 }
 function renderDataChecks() {
@@ -1825,7 +1842,8 @@ function jumpToAddForm() {
 // A Sheet cell can hold a number where the app expects text (an order number typed as 2953 instead of #2953,
 // a description that's only digits, a TRUE/FALSE). Text methods like .toLowerCase() crash on numbers, so every
 // text column is turned into text as soon as data arrives.
-const INCOME_TEXT = ["source", "customer", "paid", "receipt", "fulfilled"];
+let signedSupported = false;
+const INCOME_TEXT = ["source", "customer", "paid", "receipt", "fulfilled", "signed"];
 const EXPENSE_TEXT = ["description", "category", "paid", "receipt"];
 function asText(row, fields) { fields.forEach(f => { const v = row[f]; row[f] = v === null || v === undefined ? "" : String(v); }); return row; }
 // Big numbers stay big; a long one (e.g. $14,281.83 in a narrow tile) shrinks just enough to fit.
@@ -1867,6 +1885,25 @@ async function del(i, event) {
 }
 async function markPaid(i, event) { if (event && event.stopPropagation) event.stopPropagation(); haptic(20); const e = allData[i]; try { await post({ action: "pay", type: e.type, row: e.row, match: matchFor(e) }); addActivity(`Marked paid: ${e.type === "income" ? e.customer || e.source || "Income" : e.description || "Expense"}`); showToast("✓ Marked as paid"); delayedFetchData(900, "Synced with Sheet"); } catch (err) { showToast(friendlyError(err)); } }
 async function cam(i, event) { event.stopPropagation(); const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.onchange = async () => { const file = inp.files[0]; if (!file) return; if (file.size > 5 * 1024 * 1024) { showToast("Image too large (max 5MB)"); return; } const reader = new FileReader(); reader.onload = async () => { const base64 = reader.result.split(",")[1]; const e = allData[i]; try { await post({ action: "receipt", type: e.type, row: e.row, match: matchFor(e), data: base64, mime: file.type, filename: `receipt_${fmtDate(e.date)}_${Date.now()}.${file.type.split("/")[1]}` }, { timeout: 30000 }); showToast("✓ Receipt uploaded"); delayedFetchData(); } catch (err) { showToast(friendlyError(err)); } }; reader.readAsDataURL(file); }; inp.click(); }
+async function attachSigned(i, event) {
+ event.stopPropagation(); haptic();
+ const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*,application/pdf";
+ inp.onchange = async () => {
+   const file = inp.files[0]; if (!file) return;
+   const e = allData[i];
+   try {
+     showToast("Uploading signed invoice…");
+     const prepared = await prepareInvoiceFile(file);
+     const ext = prepared.mime === "application/pdf" ? "pdf" : "jpg";
+     const who = String(e.customer || "order").replace(/[^\w-]+/g, "_").slice(0, 30);
+     const shipDate = fmtDate(e.fulfilled) ? "" : localDateStr(new Date());
+     await post({ action: "receipt", slot: "signed", type: "income", row: e.row, match: matchFor(e), data: prepared.data, mime: prepared.mime, filename: `signed_${fmtDate(e.date)}_${who}.${ext}`, shipDate }, { timeout: 45000 });
+     showToast(shipDate ? `✓ Signed invoice saved · Shipped ${shortDate(shipDate)}` : "✓ Signed invoice saved");
+     delayedFetchData();
+   } catch (err) { showToast(friendlyError(err)); }
+ };
+ inp.click();
+}
 function remind(i, event) { event.stopPropagation(); const e = allData[i]; const order = e.customer || "N/A"; const amt = parseFloat(e.amount || 0).toFixed(2); const fd = fmtDate(e.fulfilled) || fmtDate(e.date); const subj = encodeURIComponent(`Payment Reminder — Order ${order}`); let body = `Hi,\n\nThis is a friendly reminder that payment of $${amt} for Order ${order} (fulfilled ${fd}) is now overdue (Net 14).\n\nPlease let us know the status at your earliest convenience.`; if (e.receipt) body += `\n\nInvoice/Receipt: ${e.receipt}`; body += `\n\nThank you!\n— Granola Kid`; window.open(`mailto:?subject=${subj}&body=${encodeURIComponent(body)}`); }
 function edit(i) { if (swipeHandled) { swipeHandled = false; return; } haptic(); const e = allData[i]; const overlay = document.createElement("div"); overlay.className = "edit-overlay"; overlay.onclick = ev => { if (ev.target === overlay) overlay.remove(); }; let fields; if (e.type === "expense") { fields = `<input id="eDesc" value="${esc(e.description || "")}" placeholder="Description" required><div class="row"><div class="symbol-input"><span class="symbol-prefix">$</span><input id="eAmt" type="number" step="0.01" value="${e.amount || ""}" placeholder="0.00" required inputmode="decimal"></div><select id="eCat" onchange="syncGstDefault('eCat', 'eGst')">${EXPENSE_CATEGORIES.map(c => `<option${(e.category||"").includes(c) ? " selected" : ""}>${c}</option>`).join("")}</select></div><input id="eDate" type="date" value="${esc(fmtDate(e.date))}"><select id="eGst" onchange="$('eGstExactWrap').hidden = this.value !== 'exact'; $('eGstSplitWrap').hidden = this.value !== 'split'; $('eAmt').placeholder = this.value === 'split' ? 'Subtotal before tax' : '0.00'">${[["yes","GST charged (5%)"],["no","No GST"],["exact","Exact amount"],["split","Split taxes (GST / HST / PST)"]].map(([v, l]) => `<option value="${v}"${expenseGstMode(e) === v ? " selected" : ""}>${l}</option>`).join("")}</select><div class="symbol-input" id="eGstExactWrap"${expenseGstMode(e) === "exact" ? "" : " hidden"}><span class="symbol-prefix">$</span><input id="eGstExact" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Claimable GST/HST" value="${expenseGstMode(e) === "exact" ? moneyValue(e.gst).toFixed(2) : ""}"></div><div class="tax-split" id="eGstSplitWrap" hidden><div class="tax-hint">Enter the <b>subtotal before tax</b> in the amount box above.</div><div class="tax-split-row"><label class="field-label" for="eTaxGst">GST <span class="tax-tag yes">claimable</span></label><div class="symbol-input"><span class="symbol-prefix">$</span><input id="eTaxGst" type="number" step="0.01" min="0" placeholder="0.00" inputmode="decimal"></div></div><div class="tax-split-row"><label class="field-label" for="eTaxHst">HST, other provinces <span class="tax-tag yes">claimable</span></label><div class="symbol-input"><span class="symbol-prefix">$</span><input id="eTaxHst" type="number" step="0.01" min="0" placeholder="0.00" inputmode="decimal"></div></div><div class="tax-split-row"><label class="field-label" for="eTaxPst">PST or other tax <span class="tax-tag no">not claimable</span></label><div class="symbol-input"><span class="symbol-prefix">$</span><input id="eTaxPst" type="number" step="0.01" min="0" placeholder="0.00" inputmode="decimal"></div></div></div><select id="ePaid"><option value="no"${e.paid !== "yes" ? " selected" : ""}>Not Paid</option><option value="yes"${e.paid === "yes" ? " selected" : ""}>Paid</option></select>`; } else { fields = `<select id="eSrc"><option${(e.source||"").includes("DTC") && !isGstRefund(e) ? " selected" : ""}>DTC</option><option${(e.source||"").includes("Wholesale") ? " selected" : ""}>Wholesale</option><option${isGstRefund(e) ? " selected" : ""}>GST Refund</option></select><input id="eCust" value="${esc(e.customer || "")}" placeholder="Order or note" required onblur="formatOrderInput('eCust')"><div class="symbol-input"><span class="symbol-prefix">$</span><input id="eAmt" type="number" step="0.01" value="${e.amount || ""}" placeholder="0.00" required inputmode="decimal"></div><input id="eDate" type="date" value="${fmtDate(e.date)}">${String(e.source ?? "").toLowerCase().includes("wholesale") ? `<label style="font-size:12px;color:var(--muted)">Fulfilled Date</label><input id="eFulfilled" type="date" value="${fmtDate(e.fulfilled)}">` : ''}<select id="ePaid"><option value="no"${e.paid !== "yes" ? " selected" : ""}>Not Paid</option><option value="yes"${e.paid === "yes" ? " selected" : ""}>Paid</option></select>`; } overlay.innerHTML = `<div class="edit-sheet"><h3>Edit ${e.type === "income" ? "Income" : "Expense"}</h3><form id="editForm">${fields}<div class="edit-btns"><button type="button" class="cancel" onclick="this.closest('.edit-overlay').remove()">Cancel</button><button type="submit">Save</button></div></form><button type="button" class="edit-delete" id="editDelete">Delete ${e.type === "income" ? "Income" : "Expense"}</button></div>`; document.body.appendChild(overlay); $("editDelete").onclick = () => { overlay.remove(); del(i); }; $("editForm").onsubmit = async ev => { ev.preventDefault(); haptic(); let amount = moneyValue($("eAmt").value); const eg = e.type === "expense" ? readExpenseTax("e") : { gst: 0, exact: false }; if (e.type === "expense") amount = eg.amount; const gst = eg.gst; const body = { action: "edit", type: e.type, row: e.row, match: matchFor(e), date: $("eDate").value, amount, paid: $("ePaid").value }; if (e.type === "expense") { body.gst = gst; if (eg.exact) body.gstExact = gst; body.total = Math.round((amount + gst) * 100) / 100; body.description = $("eDesc").value; body.category = backendCategory($("eCat").value); } else { body.source = backendSource($("eSrc").value); body.customer = normalizeOrderNote($("eCust").value); const ef = document.getElementById("eFulfilled"); if (ef) body.fulfilled = ef.value; } overlay.remove(); try { await post(body); addActivity(`Edited ${body.type}: ${body.type === "income" ? body.customer || "Income" : body.description || "Expense"}`); if (body.paid === "yes" && !showPaid) showToast("Updated. Paid items are hidden in Unpaid view."); else showToast("Updated"); delayedFetchData(900, "Synced with Sheet"); } catch (err) { showToast(friendlyError(err)); } }; }
 document.addEventListener("keydown", e => { if (document.getElementById("pin-screen").style.display !== "none") return; if ($("calcOverlay").classList.contains("open")) { if (e.key >= "0" && e.key <= "9") { e.preventDefault(); calcKey(e.key); } else if (e.key === ".") { e.preventDefault(); calcKey("."); } else if (["+", "-", "*", "/"].includes(e.key)) { e.preventDefault(); calcOp(e.key); } else if (e.key === "Enter" || e.key === "=") { e.preventDefault(); calcEquals(); } else if (e.key === "Backspace") { e.preventDefault(); calcBack(); } else if (e.key === "Escape") closeCalc(); return; } if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA") return; if (document.querySelector(".edit-overlay")) { if (e.key === "Escape") { document.querySelector(".edit-overlay").remove(); } return; } if (e.key === "r" || e.key === "R") { e.preventDefault(); refreshData(); } else if (e.key === "e" || e.key === "E") { e.preventDefault(); $("tExp").checked = true; toggleForm(); $("expDesc").focus(); } else if (e.key === "i" || e.key === "I") { e.preventDefault(); $("tInc").checked = true; toggleForm(); $("incCustomer").focus(); } else if (e.key === "/" || e.key === "f" || e.key === "F") { e.preventDefault(); $("searchBar").focus(); } else if (e.key === "Escape") { closeTools(); $("searchBar").value = ""; renderList(); $("searchBar").blur(); } });
