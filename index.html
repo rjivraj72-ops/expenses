@@ -806,6 +806,12 @@
    #secPie .pie-wrap { width: 260px; margin: 4px 0 0; }
    #secPie #catDetail { grid-column: 1 / -1; }
  }
+
+ /* ===== Paid needs a second tap (v1.20) ===== */
+ .paid-badge.no.armed { background: var(--accent) !important; color: #fff !important; border-color: var(--accent) !important; animation: armPulse 1s ease-in-out infinite; }
+ @keyframes armPulse { 50% { filter: brightness(1.15); } }
+ .toast.undo { display: flex; align-items: center; gap: 16px; font-size: 17px; }
+ .toast.undo button { min-height: 44px; padding: 8px 16px; border-radius: 10px; border: 2px solid currentColor; background: transparent; color: inherit; font: inherit; font-weight: 800; }
 </style>
 </head>
 <body>
@@ -1102,7 +1108,7 @@ function updateDots() { document.querySelectorAll("#pinDots .dot").forEach((d, i
 document.addEventListener("keydown", e => { if (pinLocked) return; if (document.getElementById("pin-screen").style.display === "none") return; if (e.key >= "0" && e.key <= "9") pinKey(parseInt(e.key)); else if (e.key === "Backspace") pinDel(); });
 const $ = id => document.getElementById(id);
 // Bump these when you ship. CI checks ORDER_VERSION matches create-order.html.
-const APP_VERSION = "v1.19.1";
+const APP_VERSION = "v1.20.0";
 const ORDER_VERSION = "v1.14.0";
 $("footerVersion").textContent = APP_VERSION;
 const API = "https://script.google.com/macros/s/AKfycbyTeqbHXcfc1aOKpZd3dFzbjQrKcKjhF2UjEDa0jhIp8dz7IEYQY9ZtDVmuEGMY6Qr0/exec";
@@ -1209,6 +1215,7 @@ function applyData(json) {
  capital = parseFloat(json.capital) || 0;
  pricing = json.pricing || {};
  signedSupported = Array.isArray(json.features) && json.features.includes("signed");
+ unpaySupported = Array.isArray(json.features) && json.features.includes("unpay");
  cashWaveData = (json.cashWave || []).map(r => asText({ ...r }, ["notes"]));
  orderHistoryData = json.orders || json.orderHistory || [];
  sheetGstPaidYtd = optionalMoney(json.gstPaidYtd, json.gstYtd, json.gstPaid2026, json.gstSummary && json.gstSummary.ytd);
@@ -1592,12 +1599,17 @@ function renderList() {
    const statusBadge = dueLabel ? `<span class="due-badge ${dueClass}">${dueLabel}</span>` : "";
    const remindBtn = dueClass === "overdue" && e.type === "income" ? `<button onclick="remind(${i}, event)" title="Send payment reminder email" style="background:var(--expense) !important;color:#fff !important;font-size:11px !important;padding:3px 8px !important;border-radius:6px !important">Remind</button>` : "";
 
-   html += `<div class="swipe-entry" data-idx="${i}"><div class="swipe-action swipe-action-left">Paid</div><div class="entry ${e.type === 'income' ? 'inc-row' : 'exp-row'}${e.paid === 'yes' ? ' paid-entry' : ''}" onclick="edit(${i})"><div class="entry-top"><span class="entry-desc">${desc}</span><span class="entry-amount ${e.type === 'income' ? 'inc' : 'exp'}">${e.type === 'income' ? '+' : '-'}${fmtMoney(amt)}</span></div><div class="entry-bottom"><span>${meta}</span><div class="entry-actions">${statusBadge}<span class="paid-badge ${e.paid === 'yes' ? 'yes' : 'no'}" onclick="${e.paid === 'yes' ? '' : `markPaid(${i}, event)`}">${e.paid === 'yes' ? 'Paid' : 'Unpaid'}</span><button onclick="cam(${i}, event)" title="${isWholesale ? "Upload the order" : "Upload receipt"}">${isWholesale ? (e.receipt ? "Order ✓" : "Order") : (e.receipt ? 'Img' : 'Rcpt')}</button>${signBtn}${remindBtn}</div></div>${docLinks}${receiptUrl && !docLinks ? `<a href="${esc(receiptUrl)}" target="_blank" rel="noopener"><img class="receipt-thumb" src="${esc(receiptUrl)}" alt="Receipt" onerror="this.outerHTML='<span class=\\'receipt-link\\'>View Receipt</span>'"></a>` : ''}</div></div>`;
+   html += `<div class="swipe-entry" data-idx="${i}"><div class="swipe-action swipe-action-left">Paid</div><div class="entry ${e.type === 'income' ? 'inc-row' : 'exp-row'}${e.paid === 'yes' ? ' paid-entry' : ''}" onclick="edit(${i})"><div class="entry-top"><span class="entry-desc">${desc}</span><span class="entry-amount ${e.type === 'income' ? 'inc' : 'exp'}">${e.type === 'income' ? '+' : '-'}${fmtMoney(amt)}</span></div><div class="entry-bottom"><span>${meta}</span><div class="entry-actions">${statusBadge}<span class="paid-badge ${e.paid === 'yes' ? 'yes' : 'no'}" onclick="${e.paid === 'yes' ? '' : `armPaid(${i}, event)`}">${e.paid === 'yes' ? 'Paid' : 'Unpaid'}</span><button onclick="cam(${i}, event)" title="${isWholesale ? "Upload the order" : "Upload receipt"}">${isWholesale ? (e.receipt ? "Order ✓" : "Order") : (e.receipt ? 'Img' : 'Rcpt')}</button>${signBtn}${remindBtn}</div></div>${docLinks}${receiptUrl && !docLinks ? `<a href="${esc(receiptUrl)}" target="_blank" rel="noopener"><img class="receipt-thumb" src="${esc(receiptUrl)}" alt="Receipt" onerror="this.outerHTML='<span class=\\'receipt-link\\'>View Receipt</span>'"></a>` : ''}</div></div>`;
  });
  $("list").innerHTML = html;
  initSwipe();
 }
-function initSwipe() { document.querySelectorAll(".swipe-entry").forEach(wrap => { const entryEl = wrap.querySelector(".entry"); let startX = 0, startY = 0, dx = 0, locked = false, direction = null; wrap.addEventListener("touchstart", e => { startX = e.touches[0].clientX; startY = e.touches[0].clientY; dx = 0; locked = false; direction = null; entryEl.style.transition = "none"; }, { passive: true }); wrap.addEventListener("touchmove", e => { const cx = e.touches[0].clientX, cy = e.touches[0].clientY; if (!direction) { const ax = Math.abs(cx - startX), ay = Math.abs(cy - startY); if (ax < 8 && ay < 8) return; direction = ax > ay ? "h" : "v"; if (direction === "v") { locked = true; return; } } if (locked) return; e.preventDefault(); dx = Math.max(0, Math.min(120, cx - startX)); entryEl.style.transform = `translateX(${dx}px)`; wrap.classList.toggle("swiping-right", dx > 30); }, { passive: false }); wrap.addEventListener("touchend", () => { entryEl.style.transition = "transform 0.2s"; entryEl.style.transform = ""; wrap.classList.remove("swiping-right", "swiping-left"); const idx = parseInt(wrap.dataset.idx); if (dx > 100) { swipeHandled = true; haptic(20); markPaid(idx, new Event("swipe")); } dx = 0; }, { passive: true }); }); }
+function initSwipe() { document.querySelectorAll(".swipe-entry").forEach(wrap => { const entryEl = wrap.querySelector(".entry"); let startX = 0, startY = 0, dx = 0, locked = false, direction = null;
+ const reset = () => { dx = 0; locked = true; entryEl.style.transition = "transform 0.2s"; entryEl.style.transform = ""; wrap.classList.remove("swiping-right", "swiping-left"); };
+ wrap.addEventListener("touchstart", e => { if (e.touches.length > 1 || pinchRecently()) { reset(); return; } startX = e.touches[0].clientX; startY = e.touches[0].clientY; dx = 0; locked = false; direction = null; entryEl.style.transition = "none"; }, { passive: true });
+ wrap.addEventListener("touchmove", e => { if (e.touches.length > 1 || pinchRecently()) { reset(); return; } const cx = e.touches[0].clientX, cy = e.touches[0].clientY; if (!direction) { const ax = Math.abs(cx - startX), ay = Math.abs(cy - startY); if (ax < 8 && ay < 8) return; direction = ax > ay * 1.5 ? "h" : "v"; if (direction === "v") { locked = true; return; } } if (locked) return; e.preventDefault(); dx = Math.max(0, Math.min(140, cx - startX)); entryEl.style.transform = `translateX(${dx}px)`; wrap.classList.toggle("swiping-right", dx > 40); }, { passive: false });
+ wrap.addEventListener("touchcancel", reset, { passive: true });
+ wrap.addEventListener("touchend", e => { const swiped = dx > 110 && !locked && !pinchRecently() && e.touches.length === 0; entryEl.style.transition = "transform 0.2s"; entryEl.style.transform = ""; wrap.classList.remove("swiping-right", "swiping-left"); const idx = parseInt(wrap.dataset.idx); dx = 0; if (swiped && allData[idx] && allData[idx].paid !== "yes") { swipeHandled = true; armPaid(idx, null); } }, { passive: true }); }); }
 let mgrRange = "ytd", pieSlices = [];
 function setRange(r, el) { mgrRange = r; document.querySelectorAll(".date-toggle button").forEach(b => b.classList.remove("active")); el.classList.add("active"); $("dateRange").style.display = r === "custom" ? "flex" : "none"; if (r === "custom") { const yr = new Date().getFullYear(); if (!$("mgrFrom").value) $("mgrFrom").value = `${yr}-01-01`; if (!$("mgrTo").value) $("mgrTo").value = localDateStr(new Date()); } safeRenderMgr(); }
 function toggleSec(id) { haptic(); $(id).classList.toggle("open"); $(id + "Arrow").classList.toggle("open");  setTimeout(fitNumbers, 0); if (id === "secPie" && $(id).classList.contains("open")) setTimeout(() => drawCategoryChart(lastCatEntries), 0); }
@@ -1915,7 +1927,7 @@ function jumpToAddForm() {
 // A Sheet cell can hold a number where the app expects text (an order number typed as 2953 instead of #2953,
 // a description that's only digits, a TRUE/FALSE). Text methods like .toLowerCase() crash on numbers, so every
 // text column is turned into text as soon as data arrives.
-let signedSupported = false;
+let signedSupported = false, unpaySupported = false;
 const INCOME_TEXT = ["source", "customer", "paid", "receipt", "fulfilled", "signed"];
 const EXPENSE_TEXT = ["description", "category", "paid", "receipt"];
 function asText(row, fields) { fields.forEach(f => { const v = row[f]; row[f] = v === null || v === undefined ? "" : String(v); }); return row; }
@@ -1958,7 +1970,44 @@ async function del(i, event) {
  haptic(20);
  try { await post({ action: "delete", type: e.type, row: e.row, match: matchFor(e) }); showToast("Deleted"); delayedFetchData(900, "Synced with Sheet"); } catch (err) { showToast(friendlyError(err)); }
 }
-async function markPaid(i, event) { if (event && event.stopPropagation) event.stopPropagation(); haptic(20); const e = allData[i]; try { await post({ action: "pay", type: e.type, row: e.row, match: matchFor(e) }); addActivity(`Marked paid: ${e.type === "income" ? e.customer || e.source || "Income" : e.description || "Expense"}`); showToast("✓ Marked as paid"); delayedFetchData(900, "Synced with Sheet"); } catch (err) { showToast(friendlyError(err)); } }
+// ----- Friction for "paid": ignore pinches, confirm with a second tap, offer Undo -----
+let lastPinch = 0;
+function pinchRecently() { return Date.now() - lastPinch < 900; }
+(function guardPinch() {
+ const mark = () => { lastPinch = Date.now(); };
+ document.addEventListener("touchstart", e => { if (e.touches.length > 1) mark(); }, { passive: true, capture: true });
+ document.addEventListener("touchmove", e => { if (e.touches.length > 1) mark(); }, { passive: true, capture: true });
+ document.addEventListener("touchend", e => { if (e.touches.length > 0) mark(); }, { passive: true, capture: true });
+ ["gesturestart", "gesturechange", "gestureend"].forEach(t => document.addEventListener(t, mark, { passive: true, capture: true }));
+ if (window.visualViewport) { let lastScale = visualViewport.scale; visualViewport.addEventListener("resize", () => { if (visualViewport.scale !== lastScale) { lastScale = visualViewport.scale; mark(); } }); }
+ // Swallow taps on transaction buttons that land right after a pinch
+ document.addEventListener("click", e => { if (pinchRecently() && e.target.closest && e.target.closest("#list .entry, #list .swipe-entry")) { e.preventDefault(); e.stopPropagation(); } }, true);
+})();
+let armedPaid = null;
+function disarmPaid() { if (!armedPaid) return; clearTimeout(armedPaid.timer); const b = armedPaid.badge; if (b && b.isConnected) { b.classList.remove("armed"); b.textContent = "Unpaid"; } armedPaid = null; }
+function armPaid(i, event) {
+ if (event && event.stopPropagation) event.stopPropagation();
+ if (pinchRecently()) return;
+ const badge = document.querySelector(`.swipe-entry[data-idx="${i}"] .paid-badge`);
+ if (armedPaid && armedPaid.i === i && Date.now() - armedPaid.at > 350) { disarmPaid(); markPaid(i); return; }
+ disarmPaid(); haptic(10);
+ if (badge) { badge.classList.add("armed"); badge.textContent = "Tap to confirm paid"; }
+ armedPaid = { i, badge, at: Date.now(), timer: setTimeout(disarmPaid, 4000) };
+}
+document.addEventListener("click", e => { if (armedPaid && !(e.target.closest && e.target.closest(".paid-badge.armed"))) disarmPaid(); }, true);
+function showUndoToast(msg, onUndo) {
+ document.querySelectorAll(".toast.undo").forEach(t => t.remove());
+ const t = document.createElement("div"); t.className = "toast undo";
+ const span = document.createElement("span"); span.textContent = msg; t.appendChild(span);
+ const btn = document.createElement("button"); btn.type = "button"; btn.textContent = "Undo";
+ btn.onclick = ev => { ev.stopPropagation(); t.remove(); onUndo(); };
+ t.appendChild(btn); document.body.appendChild(t); setTimeout(() => t.remove(), 7000);
+}
+async function markUnpaid(e) {
+ try { await post({ action: "unpay", type: e.type, row: e.row, match: matchFor(e) }); addActivity(`Undid paid: ${e.type === "income" ? e.customer || e.source || "Income" : e.description || "Expense"}`); showToast("Back to unpaid"); delayedFetchData(600, "Synced with Sheet"); }
+ catch (err) { showToast(friendlyError(err)); }
+}
+async function markPaid(i, event) { if (event && event.stopPropagation) event.stopPropagation(); haptic(20); const e = allData[i]; try { await post({ action: "pay", type: e.type, row: e.row, match: matchFor(e) }); addActivity(`Marked paid: ${e.type === "income" ? e.customer || e.source || "Income" : e.description || "Expense"}`); const done = { ...e, paid: "yes" }; if (unpaySupported) showUndoToast("✓ Marked as paid", () => markUnpaid(done)); else showToast("✓ Marked as paid"); delayedFetchData(900, "Synced with Sheet"); } catch (err) { showToast(friendlyError(err)); } }
 async function cam(i, event) { event.stopPropagation(); const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.onchange = async () => { const file = inp.files[0]; if (!file) return; if (file.size > 5 * 1024 * 1024) { showToast("Image too large (max 5MB)"); return; } const reader = new FileReader(); reader.onload = async () => { const base64 = reader.result.split(",")[1]; const e = allData[i]; try { await post({ action: "receipt", type: e.type, row: e.row, match: matchFor(e), data: base64, mime: file.type, filename: `receipt_${fmtDate(e.date)}_${Date.now()}.${file.type.split("/")[1]}` }, { timeout: 30000 }); showToast("✓ Receipt uploaded"); delayedFetchData(); } catch (err) { showToast(friendlyError(err)); } }; reader.readAsDataURL(file); }; inp.click(); }
 async function attachSigned(i, event) {
  event.stopPropagation(); haptic();

@@ -201,7 +201,7 @@ function buildPayload() {
     gstPaidYtd: summary.gstPaidYtd,
     cashBalance: summary.cashBalance,
     summary: summary,
-    features: ["signed"]
+    features: ["signed", "unpay"]
   };
 }
 
@@ -331,7 +331,7 @@ function handleChange(p) {
   }
 
   // Everything below changes an existing row.
-  if (!["delete", "pay", "receipt", "edit"].includes(p.action)) return { error: "unknown_action" };
+  if (!["delete", "pay", "unpay", "receipt", "edit"].includes(p.action)) return { error: "unknown_action" };
   const sheet = sheetFor(p.type);
   if (!rowMatches(sheet, p)) return { error: "row_changed" };
 
@@ -340,8 +340,8 @@ function handleChange(p) {
     return { ok: true };
   }
 
-  if (p.action === "pay") {
-    sheet.getRange(p.row, p.type === "income" ? 5 : 7).setValue("yes");
+  if (p.action === "pay" || p.action === "unpay") {
+    sheet.getRange(p.row, p.type === "income" ? 5 : 7).setValue(p.action === "pay" ? "yes" : "no");
     return { ok: true };
   }
 
