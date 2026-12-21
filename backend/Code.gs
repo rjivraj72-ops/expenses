@@ -243,6 +243,18 @@ function doPost(e) {
 
   if (p.action === "fetch") return jsonOutput(buildPayload());
 
+  // "Check Gmail now" from the app. checkShopifyOrders takes its own lock.
+  if (p.action === "checkOrders") {
+    try {
+      const r = checkShopifyOrders();
+      if (r && r.skipped) return jsonOutput({ error: "busy_try_again" });
+      return jsonOutput({ ok: true, result: r, orderInbox: getInboxRows() });
+    } catch (err) {
+      console.error(err);
+      return jsonOutput({ error: "order_check_failed: " + (err && err.message ? err.message : err) });
+    }
+  }
+
   // Reading an invoice doesn't change the Sheet, so it doesn't wait for the write lock.
   if (p.action === "parseInvoice") {
     try {
@@ -541,7 +553,7 @@ function parseInvoice(p) {
 // =====================================================================
 // Shopify orders from Gmail
 // ---------------------------------------------------------------------
-// Every 15 minutes, checkShopifyOrders() looks in this Google account's Gmail
+// Once a day (about 6 am), and whenever "Check Gmail now" is tapped in the app, checkShopifyOrders() looks in this Google account's Gmail
 // for Shopify order emails, reads each new one with the same Claude reader the
 // Scan button uses, and puts it in the "Order Inbox" sheet as "new". Nothing is
 // added to Income until someone taps Add in the app, so a bad read never lands
@@ -696,10 +708,10 @@ function checkShopifyOrders() {
 }
 
 // Run once from the editor: asks for Gmail permission, checks the inbox now, and
-// schedules a check every 15 minutes. Safe to run again (keeps a single schedule).
+// schedules a daily check at about 6 am. Safe to run again (keeps a single schedule).
 function setupOrderImport() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === "checkShopifyOrders").forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger("checkShopifyOrders").timeBased().everyMinutes(15).create();
+  ScriptApp.newTrigger("checkShopifyOrders").timeBased().everyDays(1).atHour(6).create();
   inboxSheet();
   const r = checkShopifyOrders();
   console.log("Order import is on. First check: " + JSON.stringify(r));
