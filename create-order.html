@@ -306,6 +306,17 @@
   .total-row .count { font-size: 22px; }
   .sku-item input { font-size: 20px; }
   .week-box .label, .subtitle, .history-meta { color: var(--text) !important; font-size: 14px; letter-spacing: 0.06em; }
+
+ /* ===== Snappy PIN pad (touch registers on press, instant feedback) ===== */
+ .pin-pad { touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+ .pin-pad button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: none !important; }
+ .pin-pad button.pressed { background: var(--accent) !important; color: #fff !important; border-color: var(--accent) !important; transform: scale(0.94); }
+ .pin-dots .dot { transition: background-color 0.05s, border-color 0.05s, transform 0.08s !important; }
+ .pin-dots .dot.filled { transform: scale(1.08); }
+ .pin-dots.checking .dot.filled { animation: pinCheck 0.7s ease-in-out infinite; }
+ .pin-dots.checking .dot:nth-child(2) { animation-delay: 0.1s; } .pin-dots.checking .dot:nth-child(3) { animation-delay: 0.2s; }
+ .pin-dots.checking .dot:nth-child(4) { animation-delay: 0.3s; } .pin-dots.checking .dot:nth-child(5) { animation-delay: 0.4s; } .pin-dots.checking .dot:nth-child(6) { animation-delay: 0.5s; }
+ @keyframes pinCheck { 50% { opacity: 0.35; transform: scale(0.85); } }
 </style>
 </head>
 <body>
@@ -314,10 +325,10 @@
   <p id="pinMsg">Enter PIN to create orders</p>
   <div class="pin-dots" id="pinDots"><div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
   <div class="pin-pad">
-    <button onclick="pinKey(1)">1</button><button onclick="pinKey(2)">2</button><button onclick="pinKey(3)">3</button>
-    <button onclick="pinKey(4)">4</button><button onclick="pinKey(5)">5</button><button onclick="pinKey(6)">6</button>
-    <button onclick="pinKey(7)">7</button><button onclick="pinKey(8)">8</button><button onclick="pinKey(9)">9</button>
-    <button class="pin-empty"></button><button onclick="pinKey(0)">0</button><button class="pin-del" onclick="pinDel()">⌫</button>
+    <button type="button" data-pin="1">1</button><button type="button" data-pin="2">2</button><button type="button" data-pin="3">3</button>
+    <button type="button" data-pin="4">4</button><button type="button" data-pin="5">5</button><button type="button" data-pin="6">6</button>
+    <button type="button" data-pin="7">7</button><button type="button" data-pin="8">8</button><button type="button" data-pin="9">9</button>
+    <button type="button" class="pin-empty" tabindex="-1" aria-hidden="true"></button><button type="button" data-pin="0">0</button><button type="button" class="pin-del" data-pin="del" aria-label="Delete">⌫</button>
   </div>
 </div>
 <div id="app" style="display:none">
@@ -389,7 +400,7 @@
 </div>
 </div>
 <a class="back-link" href="index.html" onclick="storeInternalNav()">Back to Granola Kid</a>
-<div class="footer"><div class="footer-tag">Every crunch creates change!</div>Made by Granola Kid · v1.14.0</div>
+<div class="footer"><div class="footer-tag">Every crunch creates change!</div>Made by Granola Kid · v1.14.1</div>
 </div>
 
 <script>
@@ -501,12 +512,15 @@ async function pinKey(n) {
   pinEntry += n;
   updateDots();
   if (pinEntry.length !== 6) return;
+  const dotsEl = document.getElementById("pinDots"); dotsEl.classList.add("checking");
   try {
     if (await validatePin(pinEntry)) {
+      dotsEl.classList.remove("checking");
       unlockApp(pinEntry);
       return;
     }
   } catch {}
+  dotsEl.classList.remove("checking");
   pinFails++;
   document.getElementById("pinDots").classList.add("wrong");
   setTimeout(() => {
@@ -542,6 +556,33 @@ function pinDel() {
 function updateDots() {
   document.querySelectorAll("#pinDots .dot").forEach((d, i) => d.classList.toggle("filled", i < pinEntry.length));
 }
+// PIN pad: act the moment a finger touches a key (not when it lifts), so fast taps with
+// one or two thumbs are never dropped, and show the pressed colour straight away.
+(function snappyPinPad() {
+ const pad = document.querySelector(".pin-pad"); if (!pad) return;
+ let lastPointer = 0;
+ const press = btn => {
+   const k = btn.dataset.pin; if (!k) return;
+   btn.classList.add("pressed"); setTimeout(() => btn.classList.remove("pressed"), 110);
+   if (k === "del") pinDel(); else pinKey(parseInt(k, 10));
+ };
+ pad.addEventListener("pointerdown", e => {
+   const btn = e.target.closest("button[data-pin]"); if (!btn) return;
+   e.preventDefault(); lastPointer = Date.now(); press(btn);
+ });
+ // Keyboard / switch control still work through click; skip the click that follows a touch.
+ pad.addEventListener("click", e => {
+   const btn = e.target.closest("button[data-pin]"); if (!btn) return;
+   if (Date.now() - lastPointer < 800) return;
+   press(btn);
+ });
+ // Wake the backend while the PIN is being typed, so checking it is quick.
+ // A plain GET doesn't send a PIN, so it never counts as a wrong attempt.
+ let warmed = 0;
+ window.warmBackend = () => { if (Date.now() - warmed < 4 * 60 * 1000 || typeof API === "undefined") return; warmed = Date.now(); try { fetch(API, { method: "GET", mode: "no-cors", cache: "no-store" }).catch(() => {}); } catch {} };
+ pad.addEventListener("pointerdown", () => window.warmBackend(), { once: false, passive: true });
+ if (document.readyState !== "loading") window.warmBackend(); else document.addEventListener("DOMContentLoaded", () => window.warmBackend());
+})();
 
 document.addEventListener("keydown", e => {
   if (document.getElementById("pin-screen").style.display === "none") return;
@@ -861,7 +902,7 @@ async function sendWhatsApp() {
 
 restoreDraft();
 
-const ORDER_PAGE_VERSION = "v1.14.0";
+const ORDER_PAGE_VERSION = "v1.14.1";
 // ---------- "New version" check ----------
 // GitHub Pages lets phones reuse a saved copy for ~10 minutes (home-screen apps can hold it longer).
 // On open and whenever the app comes back to the screen, ask for the live page and offer a one-tap update.
