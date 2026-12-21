@@ -36,3 +36,19 @@ The app's **Scan invoice or receipt** button sends the PDF or photo to this scri
 ## Receipts
 
 Uploaded receipts are shared as "anyone with the link can view", because the app displays them as images. The links are long and random, but anyone who has one can open the receipt.
+
+
+## Shopify orders from Gmail
+
+The backend checks this Google account's Gmail once a day (about 6 am) for Shopify order emails, and whenever you tap **Check Gmail for new orders** in the app. It reads each new one with the same Claude reader as the Scan button, and lists it in the app under **New Shopify orders**, where you tap **Add** or **Skip**. Nothing goes into Income until you tap Add.
+
+- Orders already in Income are skipped, including order-number ranges like `#3170-3202`.
+- Each email is read once and listed once, in a sheet called **Order Inbox** that is created automatically.
+- Payouts, refunds and other Shopify emails are ignored.
+
+**One-time setup**
+1. Paste the new `Code.gs`, save, and deploy a **New version** (Deploy → Manage deployments → ✏️ → New version).
+2. In the editor, pick **setupOrderImport** in the function menu and press **Run**. Allow Gmail access when Google asks. This also sets up the daily 6 am check.
+3. To turn it off, run **stopOrderImport**.
+
+The script reads the Gmail of the Google account that owns this Apps Script project. If Shopify emails go to a different account, forward them to this one, or set the Script Property `ORDER_GMAIL_QUERY` to match how they arrive (default: `from:shopify.com subject:(order) newer_than:30d`).

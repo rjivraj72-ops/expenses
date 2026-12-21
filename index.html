@@ -843,6 +843,31 @@
  .ar-actions .doc-link { margin: 0; }
  .ar-nosig { font-size: 15px; font-weight: 700; color: var(--expense); }
  .ar-remind { min-height: 44px; padding: 8px 16px; border-radius: 10px; border: 0; background: var(--expense); color: #fff; font: inherit; font-size: 16px; font-weight: 800; margin-left: auto; }
+
+ /* ===== Shopify orders from Gmail (v1.22) ===== */
+ .order-inbox { border: 2px solid var(--accent); border-radius: 14px; padding: 14px; margin: 0 0 16px; background: var(--card); }
+ .ib-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+ .ib-title { font-size: 19px; font-weight: 800; }
+ .ib-all { flex: none; width: auto !important; white-space: nowrap; min-height: 44px; padding: 8px 16px; border-radius: 10px; border: 0; background: var(--accent); color: #fff; font: inherit; font-weight: 800; font-size: 16px; }
+ .ib-sub { font-size: 15px; margin: 4px 0 6px; }
+ .ib-row { border-top: 1px solid var(--border); padding: 12px 0 4px; }
+ .ib-top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+ .ib-who { font-size: 18px; font-weight: 800; min-width: 0; }
+ .ib-amt { font-family: "Archivo", system-ui, sans-serif; font-weight: 800; font-size: 21px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+ .ib-meta, .ib-tax { font-size: 15px; margin-top: 4px; }
+ .ib-meta a { color: var(--accent); font-weight: 700; }
+ .ib-note { font-size: 15px; margin-top: 4px; color: var(--pending); font-weight: 700; }
+ .ib-src { display: inline-flex; margin-top: 10px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+ .ib-src button { min-height: 44px; padding: 8px 16px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 16px; font-weight: 700; }
+ .ib-src button.on { background: var(--text); color: var(--card); }
+ .ib-actions { display: flex; gap: 10px; margin-top: 10px; }
+ .ib-actions button { flex: 1; min-height: 50px; border-radius: 12px; font: inherit; font-size: 17px; font-weight: 800; }
+ .ib-add { background: var(--accent); color: #fff; border: 0; }
+ .ib-skip { background: transparent; color: var(--text); border: 1px solid var(--border); }
+
+ .check-orders { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 52px; margin: 0 0 14px; border: 2px dashed var(--accent); border-radius: 12px; background: transparent; color: var(--accent); font: inherit; font-size: 17px; font-weight: 800; }
+ .check-orders[hidden] { display: none; }
+ .check-orders:disabled { opacity: 0.7; }
 </style>
 </head>
 <body>
@@ -1018,6 +1043,8 @@
 <button type="button" class="add-fab" id="addFab" onclick="jumpToAddForm()" aria-label="Add expense or income">＋ Add</button>
 <div class="col-list">
 <h2 class="section-title">Transactions</h2>
+<button type="button" id="checkOrdersBtn" class="check-orders" onclick="checkOrdersNow()" hidden>📬 Check Gmail for new orders</button>
+<div id="orderInbox" class="order-inbox" hidden></div>
 <input class="search-bar" id="searchBar" placeholder="🔍 Search... (today, last week, co-packing, etc)" style="display:none" oninput="renderList()">
 <div class="filter-row" id="filterRow" style="display:none">
  <button class="active" id="filterUnpaidBtn" onclick="setFilter(false, this)">Unpaid</button>
@@ -1141,7 +1168,7 @@ function updateDots() { document.querySelectorAll("#pinDots .dot").forEach((d, i
 document.addEventListener("keydown", e => { if (pinLocked) return; if (document.getElementById("pin-screen").style.display === "none") return; if (e.key >= "0" && e.key <= "9") pinKey(parseInt(e.key)); else if (e.key === "Backspace") pinDel(); });
 const $ = id => document.getElementById(id);
 // Bump these when you ship. CI checks ORDER_VERSION matches create-order.html.
-const APP_VERSION = "v1.21.0";
+const APP_VERSION = "v1.22.0";
 const ORDER_VERSION = "v1.14.0";
 $("footerVersion").textContent = APP_VERSION;
 const API = "https://script.google.com/macros/s/AKfycbyTeqbHXcfc1aOKpZd3dFzbjQrKcKjhF2UjEDa0jhIp8dz7IEYQY9ZtDVmuEGMY6Qr0/exec";
@@ -1249,6 +1276,8 @@ function applyData(json) {
  pricing = json.pricing || {};
  signedSupported = Array.isArray(json.features) && json.features.includes("signed");
  unpaySupported = Array.isArray(json.features) && json.features.includes("unpay");
+ orderInbox = Array.isArray(json.orderInbox) ? json.orderInbox : []; renderInbox();
+ { const cb = $("checkOrdersBtn"); if (cb) cb.hidden = !(Array.isArray(json.features) && json.features.includes("inbox")); }
  cashWaveData = (json.cashWave || []).map(r => asText({ ...r }, ["notes"]));
  orderHistoryData = json.orders || json.orderHistory || [];
  sheetGstPaidYtd = optionalMoney(json.gstPaidYtd, json.gstYtd, json.gstPaid2026, json.gstSummary && json.gstSummary.ytd);
@@ -1429,6 +1458,8 @@ function updateSyncStatus(state) {
 }
 function friendlyError(err) {
  const msg = (err && err.message ? err.message : "").toLowerCase();
+ if (msg.includes("order_check_failed")) return "Couldn’t check Gmail. In Apps Script, run setupOrderImport once to allow Gmail access.";
+ if (msg.includes("already_handled")) return "That order was already added or skipped. Refreshing…";
  if (msg.includes("invoice_reader_not_configured")) return "Invoice reading isn't set up yet. Add ANTHROPIC_API_KEY in Apps Script.";
  if (msg.includes("invoice_too_large")) return "That file is too big. Try a smaller PDF or a photo.";
  if (msg.includes("invoice_unsupported_type")) return "Use a PDF or a photo (JPG or PNG).";
@@ -2051,7 +2082,58 @@ function jumpToAddForm() {
 // A Sheet cell can hold a number where the app expects text (an order number typed as 2953 instead of #2953,
 // a description that's only digits, a TRUE/FALSE). Text methods like .toLowerCase() crash on numbers, so every
 // text column is turned into text as soon as data arrives.
-let signedSupported = false, unpaySupported = false;
+let signedSupported = false, unpaySupported = false, orderInbox = [];
+const inboxChoice = {}; // order # -> "Wholesale" | "DTC", if changed on screen
+function renderInbox() {
+ const box = $("orderInbox"); if (!box) return;
+ if (!orderInbox.length) { box.hidden = true; box.innerHTML = ""; return; }
+ box.hidden = false;
+ const rows = orderInbox.map((o, k) => {
+   const src = inboxChoice[o.orderNumber] || (o.source === "Wholesale" ? "Wholesale" : "DTC");
+   const taxes = o.taxes ? `<div class="ib-tax">${esc(o.taxes)}${o.shipping ? ` · Shipping ${fmtMoney(o.shipping)}` : ""}</div>` : "";
+   const note = o.notes ? `<div class="ib-note">⚠️ ${esc(o.notes)}</div>` : "";
+   return `<div class="ib-row" data-k="${k}">
+     <div class="ib-top"><span class="ib-who">${src === "Wholesale" ? "🏢" : "🛍️"} ${esc(o.customer)} #${esc(o.orderNumber)}</span><span class="ib-amt">${fmtMoney(o.amount)}</span></div>
+     <div class="ib-meta">${esc(shortDate(o.orderDate || o.received))} · ${o.paid === "yes" ? "Paid on Shopify" : "Payment pending"}${o.email ? ` · <a href="${esc(safeUrl(o.email))}" target="_blank" rel="noopener">Email</a>` : ""}</div>${taxes}${note}
+     <div class="ib-src" role="group" aria-label="Type of sale"><button type="button" class="${src === "Wholesale" ? "on" : ""}" onclick="setInboxSource(${k}, 'Wholesale')">Wholesale</button><button type="button" class="${src === "DTC" ? "on" : ""}" onclick="setInboxSource(${k}, 'DTC')">DTC</button></div>
+     <div class="ib-actions"><button type="button" class="ib-add" onclick="inboxAct(${k}, 'inboxAdd')">Add</button><button type="button" class="ib-skip" onclick="inboxAct(${k}, 'inboxSkip')">Skip</button></div>
+   </div>`;
+ }).join("");
+ box.innerHTML = `<div class="ib-head"><span class="ib-title">📬 New Shopify order${orderInbox.length > 1 ? "s" : ""} (${orderInbox.length})</span>${orderInbox.length > 1 ? `<button type="button" class="ib-all" onclick="inboxAddAll()">Add all</button>` : ""}</div>
+   <div class="ib-sub">Found in Gmail. Check each one, then Add it to Income or Skip it.</div>${rows}`;
+}
+async function checkOrdersNow() {
+ haptic(20);
+ const btn = $("checkOrdersBtn"); btn.disabled = true; btn.textContent = "Checking Gmail…";
+ try {
+   const res = await post({ action: "checkOrders" }, { timeout: 120000, retries: 0 });
+   orderInbox = Array.isArray(res.orderInbox) ? res.orderInbox : orderInbox; renderInbox();
+   const n = res.result && res.result.queued || 0;
+   showToast(n ? `📬 ${n} new order${n > 1 ? "s" : ""} found` : orderInbox.length ? "No more new orders. Check the list above." : "No new orders in Gmail");
+   if (n) $("orderInbox").scrollIntoView({ behavior: "smooth", block: "start" });
+ } catch (err) { showToast(friendlyError(err)); }
+ finally { btn.disabled = false; btn.textContent = "📬 Check Gmail for new orders"; }
+}
+function setInboxSource(k, src) { haptic(); const o = orderInbox[k]; if (!o) return; inboxChoice[o.orderNumber] = src; renderInbox(); }
+async function inboxAct(k, action, quiet) {
+ const o = orderInbox[k]; if (!o) return false;
+ if (!quiet) haptic(20);
+ const row = document.querySelector(`#orderInbox .ib-row[data-k="${k}"]`); if (row) row.querySelectorAll("button").forEach(b => b.disabled = true);
+ const source = inboxChoice[o.orderNumber] || (o.source === "Wholesale" ? "Wholesale" : "DTC");
+ try {
+   await post({ action, id: o.id, orderNumber: o.orderNumber, source, paid: o.paid });
+   o._done = true;
+   if (action === "inboxAdd") addActivity(`Added from Gmail: ${o.customer} #${o.orderNumber}`);
+   if (!quiet) { showToast(action === "inboxAdd" ? `✓ Added ${o.customer} #${o.orderNumber}` : `Skipped #${o.orderNumber}`); orderInbox = orderInbox.filter(x => !x._done); renderInbox(); delayedFetchData(600, "Synced with Sheet"); }
+   return true;
+ } catch (err) { showToast(friendlyError(err)); if (row) row.querySelectorAll("button").forEach(b => b.disabled = false); return false; }
+}
+async function inboxAddAll() {
+ haptic(20);
+ let n = 0; for (let k = 0; k < orderInbox.length; k++) { if (await inboxAct(k, "inboxAdd", true)) n++; }
+ orderInbox = orderInbox.filter(x => !x._done); renderInbox();
+ showToast(`✓ Added ${n} order${n === 1 ? "" : "s"}`); delayedFetchData(600, "Synced with Sheet");
+}
 const INCOME_TEXT = ["source", "customer", "paid", "receipt", "fulfilled", "signed"];
 const EXPENSE_TEXT = ["description", "category", "paid", "receipt"];
 function asText(row, fields) { fields.forEach(f => { const v = row[f]; row[f] = v === null || v === undefined ? "" : String(v); }); return row; }
