@@ -201,7 +201,8 @@ function buildPayload() {
     gstPaidYtd: summary.gstPaidYtd,
     cashBalance: summary.cashBalance,
     summary: summary,
-    features: ["signed", "unpay"]
+    orderInbox: getInboxRows(),
+    features: ["signed", "unpay", "inbox"]
   };
 }
 
@@ -331,7 +332,8 @@ function handleChange(p) {
   }
 
   // Everything below changes an existing row.
-  if (!["delete", "pay", "unpay", "receipt", "edit"].includes(p.action)) return { error: "unknown_action" };
+  if (!["delete", "pay", "unpay", "receipt", "edit", "inboxAdd", "inboxSkip"].includes(p.action)) return { error: "unknown_action" };
+  if (p.action === "inboxAdd" || p.action === "inboxSkip") return handleInbox(p);
   const sheet = sheetFor(p.type);
   if (!rowMatches(sheet, p)) return { error: "row_changed" };
 
@@ -533,4 +535,196 @@ function parseInvoice(p) {
   let inv;
   try { inv = JSON.parse(textBlock.text); } catch (err) { return { error: "invoice_reader_failed: unreadable answer" }; }
   return { ok: true, invoice: summariseInvoice(inv), model: model };
+}
+
+
+// =====================================================================
+// Shopify orders from Gmail
+// ---------------------------------------------------------------------
+// Every 15 minutes, checkShopifyOrders() looks in this Google account's Gmail
+// for Shopify order emails, reads each new one with the same Claude reader the
+// Scan button uses, and puts it in the "Order Inbox" sheet as "new". Nothing is
+// added to Income until someone taps Add in the app, so a bad read never lands
+// in the books. Orders already in Income or the inbox are never queued twice.
+//
+// One-time setup: in the Apps Script editor pick setupOrderImport and press Run,
+// then allow Gmail access when Google asks. Change the search with the Script
+// Property ORDER_GMAIL_QUERY if Shopify's emails come from somewhere else.
+// =====================================================================
+
+const INBOX_SHEET = "Order Inbox";
+const INBOX_HEADERS = ["Received", "Order #", "Customer", "Source", "Amount", "Subtotal", "Shipping", "Taxes", "Paid", "Status", "Email", "Message ID", "Order date", "Notes"];
+const ORDER_GMAIL_QUERY_DEFAULT = 'from:shopify.com subject:(order) newer_than:30d';
+const MAX_ORDER_READS_PER_RUN = 10;
+
+function inboxSheet() {
+  let sh = SS.getSheetByName(INBOX_SHEET);
+  if (!sh) {
+    sh = SS.insertSheet(INBOX_SHEET);
+    sh.getRange(1, 1, 1, INBOX_HEADERS.length).setValues([INBOX_HEADERS]).setFontWeight("bold");
+    sh.setFrozenRows(1);
+    sh.getRange("B:B").setNumberFormat("@");
+  }
+  return sh;
+}
+
+function getInboxRows() {
+  const sh = SS.getSheetByName(INBOX_SHEET);
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, INBOX_HEADERS.length).getValues()
+    .map((r, k) => ({ id: k + 2, received: r[0], orderNumber: String(r[1] || ""), customer: String(r[2] || ""), source: String(r[3] || ""), amount: moneyValue(r[4]), subtotal: moneyValue(r[5]), shipping: moneyValue(r[6]), taxes: String(r[7] || ""), paid: String(r[8] || "no"), status: String(r[9] || ""), email: String(r[10] || ""), orderDate: r[12], notes: String(r[13] || "") }))
+    .filter(r => r.status === "new");
+}
+
+// Every order number already in Income (e.g. "#3203", "Stongs Market ##3203", or a range "#3170-3202").
+function knownOrderNumbers() {
+  const known = {};
+  const inc = SS.getSheetByName("Income");
+  if (inc && inc.getLastRow() > 1) {
+    inc.getRange(2, 3, inc.getLastRow() - 1, 1).getValues().forEach(r => {
+      const text = String(r[0] || "");
+      const range = text.match(/#+\s*(\d{3,})\s*[-–]\s*#?(\d{3,})/);
+      if (range) { const a = +range[1], b = +range[2]; if (b >= a && b - a < 500) for (let n = a; n <= b; n++) known[String(n)] = true; }
+      (text.match(/\d{3,}/g) || []).forEach(n => { known[n] = true; });
+    });
+  }
+  const sh = SS.getSheetByName(INBOX_SHEET);
+  if (sh && sh.getLastRow() > 1) sh.getRange(2, 2, sh.getLastRow() - 1, 1).getValues().forEach(r => { if (r[0]) known[String(r[0])] = true; });
+  return known;
+}
+
+function seenMessageIds() {
+  const seen = {};
+  const sh = SS.getSheetByName(INBOX_SHEET);
+  if (sh && sh.getLastRow() > 1) sh.getRange(2, 12, sh.getLastRow() - 1, 1).getValues().forEach(r => { if (r[0]) seen[String(r[0])] = true; });
+  return seen;
+}
+
+const ORDER_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["is_order", "order_number", "customer_name", "company", "is_wholesale", "order_date", "subtotal", "shipping", "taxes", "total", "payment_status", "notes"],
+  properties: {
+    is_order: { type: "boolean", description: "true only if this email announces a new order placed with The Granola Kid (not a refund, cancellation, payout, marketing or shipping update)" },
+    order_number: { type: "string", description: "Order number digits only, e.g. 3203" },
+    customer_name: { type: "string", description: "Person who placed the order" },
+    company: { type: "string", description: "Business name from the order or addresses, or empty string" },
+    is_wholesale: { type: "boolean", description: "true when the buyer is a store, café, market or other business (e.g. IGA, Stong's Market, Fresh St. Market), or the order is on invoice / net terms / payment pending; false for an individual shopper paying by card" },
+    order_date: { type: "string", description: "YYYY-MM-DD" },
+    subtotal: { type: "number" },
+    shipping: { type: "number" },
+    taxes: { type: "array", items: { type: "object", additionalProperties: false, required: ["label", "amount"], properties: { label: { type: "string" }, amount: { type: "number" } } } },
+    total: { type: "number", description: "Order total including taxes and shipping" },
+    payment_status: { type: "string", enum: ["paid", "pending", "unknown"] },
+    notes: { type: "string", description: "Anything to double-check, or empty string" }
+  }
+};
+
+function readOrderEmail(subject, body) {
+  const props = PropertiesService.getScriptProperties();
+  const key = props.getProperty("ANTHROPIC_API_KEY");
+  if (!key) throw new Error("invoice_reader_not_configured");
+  const model = props.getProperty("INVOICE_MODEL") || INVOICE_MODEL_DEFAULT;
+  const res = UrlFetchApp.fetch("https://api.anthropic.com/v1/messages", {
+    method: "post",
+    contentType: "application/json",
+    headers: { "x-api-key": key, "anthropic-version": ANTHROPIC_VERSION },
+    payload: JSON.stringify({
+      model: model,
+      max_tokens: 2000,
+      system: "You read Shopify order notification emails for The Granola Kid, a small granola business in North Vancouver, BC. Extract the fields exactly as written. Never invent numbers: use 0 or an empty string when something isn't in the email.",
+      messages: [{ role: "user", content: "Subject: " + subject + "\n\n" + String(body || "").slice(0, 15000) }],
+      output_config: { format: { type: "json_schema", schema: ORDER_SCHEMA } }
+    }),
+    muteHttpExceptions: true
+  });
+  if (res.getResponseCode() !== 200) throw new Error("order_reader_failed: HTTP " + res.getResponseCode());
+  const json = JSON.parse(res.getContentText());
+  const textBlock = (json.content || []).find(b => b.type === "text");
+  if (!textBlock) throw new Error("order_reader_failed: empty answer");
+  return JSON.parse(textBlock.text);
+}
+
+function fmtYmd(d) { return Utilities.formatDate(d, Session.getScriptTimeZone(), "yyyy-MM-dd"); }
+
+function checkShopifyOrders() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) return { skipped: "busy" };
+  const result = { queued: 0, alreadyKnown: 0, notOrders: 0, errors: [] };
+  try {
+    const query = PropertiesService.getScriptProperties().getProperty("ORDER_GMAIL_QUERY") || ORDER_GMAIL_QUERY_DEFAULT;
+    const known = knownOrderNumbers();
+    const seen = seenMessageIds();
+    const sh = inboxSheet();
+    const threads = GmailApp.search(query, 0, 40);
+    let reads = 0;
+    const messages = [];
+    threads.forEach(t => t.getMessages().forEach(m => messages.push({ m: m, t: t })));
+    messages.sort((a, b) => a.m.getDate() - b.m.getDate());
+    for (let k = 0; k < messages.length; k++) {
+      const m = messages[k].m;
+      const id = m.getId();
+      if (seen[id]) continue;
+      const subject = m.getSubject() || "";
+      const quick = subject.match(/order\s*#?\s*(\d{3,})/i);
+      if (quick && known[quick[1]]) { result.alreadyKnown++; continue; }
+      if (reads >= MAX_ORDER_READS_PER_RUN) break;
+      reads++;
+      let o;
+      try { o = readOrderEmail(subject, m.getPlainBody()); }
+      catch (err) { result.errors.push(String(err && err.message || err)); continue; }
+      const num = String(o.order_number || (quick && quick[1]) || "").replace(/\D+/g, "");
+      if (!o.is_order || !num) {
+        // Remember non-order emails so they aren't read again.
+        sh.appendRow([fmtYmd(m.getDate()), "", subject.slice(0, 80), "", "", "", "", "", "", "ignored", "", id, "", "Not an order email"]);
+        seen[id] = true; result.notOrders++; continue;
+      }
+      if (known[num]) { result.alreadyKnown++; seen[id] = true; continue; }
+      const who = (o.company || o.customer_name || "Shopify order").trim();
+      const taxes = (o.taxes || []).map(t => t.label + " " + roundedMoney(t.amount).toFixed(2)).join("; ");
+      const orderDate = /^\d{4}-\d{2}-\d{2}$/.test(String(o.order_date || "")) ? o.order_date : fmtYmd(m.getDate());
+      sh.appendRow([fmtYmd(m.getDate()), num, who, o.is_wholesale ? "Wholesale" : "DTC", roundedMoney(o.total), roundedMoney(o.subtotal), roundedMoney(o.shipping), taxes,
+        o.payment_status === "paid" ? "yes" : "no", "new", messages[k].t.getPermalink(), id, orderDate, String(o.notes || "").slice(0, 200)]);
+      sh.getRange(sh.getLastRow(), 2).setNumberFormat("@").setValue(num);
+      known[num] = true; seen[id] = true; result.queued++;
+    }
+  } finally {
+    lock.releaseLock();
+  }
+  console.log(JSON.stringify(result));
+  return result;
+}
+
+// Run once from the editor: asks for Gmail permission, checks the inbox now, and
+// schedules a check every 15 minutes. Safe to run again (keeps a single schedule).
+function setupOrderImport() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === "checkShopifyOrders").forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger("checkShopifyOrders").timeBased().everyMinutes(15).create();
+  inboxSheet();
+  const r = checkShopifyOrders();
+  console.log("Order import is on. First check: " + JSON.stringify(r));
+}
+
+function stopOrderImport() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === "checkShopifyOrders").forEach(t => ScriptApp.deleteTrigger(t));
+}
+
+function handleInbox(p) {
+  const sh = SS.getSheetByName(INBOX_SHEET);
+  if (!sh || !p.id || p.id < 2 || p.id > sh.getLastRow()) return { error: "row_changed" };
+  const r = sh.getRange(p.id, 1, 1, INBOX_HEADERS.length).getValues()[0];
+  if (String(r[1]) !== String(p.orderNumber || "")) return { error: "row_changed" };
+  if (r[9] !== "new") return { error: "already_handled" };
+  if (p.action === "inboxSkip") { sh.getRange(p.id, 10).setValue("skipped"); return { ok: true }; }
+  const source = p.source === "Wholesale" ? "🏢 Wholesale" : "🛍️ DTC";
+  const paid = p.paid === "yes" ? "yes" : "no";
+  const orderDate = r[12] instanceof Date ? fmtYmd(r[12]) : String(r[12] || r[0] || "");
+  const customer = String(r[2] || "").trim() + " #" + r[1];
+  const inc = SS.getSheetByName("Income");
+  const row = inc.getLastRow() + 1;
+  inc.getRange(row, 1, 1, 7).setValues([[orderDate, source, "", moneyValue(r[4]), paid, "", ""]]);
+  inc.getRange(row, 3).setNumberFormat("@").setValue(customer);
+  sh.getRange(p.id, 10).setValue("added");
+  sh.getRange(p.id, 4).setValue(p.source === "Wholesale" ? "Wholesale" : "DTC");
+  return { ok: true, row: row };
 }
