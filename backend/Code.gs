@@ -748,7 +748,7 @@ function checkShopifyEmails(result) {
 // (e.g. Co-Packing) until someone taps Add in the app.
 // Set the Script Property GRANOLA_KID_EMAIL to the Granola Kid address so only its forwards are read;
 // or replace the whole search with DOC_GMAIL_QUERY.
-const DOC_GMAIL_QUERY_DEFAULT = 'newer_than:30d -from:shopify.com (subject:(fwd OR fw) OR from:(madefresh OR madefreshfoods OR "made fresh" OR mff))';
+const DOC_GMAIL_QUERY_DEFAULT = 'newer_than:30d -from:shopify.com (subject:(fwd OR fw) OR from:(madefreshfoods.com OR madefresh OR madefreshfoods OR "made fresh"))';
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 const READABLE_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp", "image/gif"];
 
@@ -758,7 +758,7 @@ function checkForwardedDocs(result) {
   // so nothing else forwarded to this inbox is ever looked at.
   const gk = String(props.getProperty("GRANOLA_KID_EMAIL") || "").trim();
   const query = props.getProperty("DOC_GMAIL_QUERY") ||
-    (gk ? 'newer_than:30d -from:shopify.com (from:' + gk + ' OR from:(madefresh OR madefreshfoods OR "made fresh" OR mff))' : DOC_GMAIL_QUERY_DEFAULT);
+    (gk ? 'newer_than:30d -from:shopify.com (from:' + gk + ' OR from:(madefreshfoods.com OR madefresh OR madefreshfoods OR "made fresh"))' : DOC_GMAIL_QUERY_DEFAULT);
   const knownIncome = knownOrderNumbers();
   const knownExpense = knownExpenseNumbers();
   const seen = seenMessageIds();
