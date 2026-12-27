@@ -344,8 +344,9 @@ function handleChange(p) {
   }
 
   // Everything below changes an existing row.
-  if (!["delete", "pay", "unpay", "receipt", "edit", "inboxAdd", "inboxSkip"].includes(p.action)) return { error: "unknown_action" };
+  if (!["delete", "pay", "unpay", "receipt", "edit", "inboxAdd", "inboxSkip", "inboxCombine"].includes(p.action)) return { error: "unknown_action" };
   if (p.action === "inboxAdd" || p.action === "inboxSkip") return handleInbox(p);
+  if (p.action === "inboxCombine") return combineInbox(p);
   const sheet = sheetFor(p.type);
   if (!rowMatches(sheet, p)) return { error: "row_changed" };
 
@@ -578,7 +579,7 @@ function readDocument(content) {
 
 const INBOX_SHEET = "Order Inbox";
 const INBOX_HEADERS = ["Received", "Order #", "Customer", "Source", "Amount", "Subtotal", "Shipping", "Taxes", "Paid", "Status", "Email", "Message ID", "Order date", "Notes", "Type", "Category", "GST", "Attachment"];
-const ORDER_GMAIL_QUERY_DEFAULT = 'from:shopify.com subject:(order) newer_than:30d';
+const ORDER_GMAIL_QUERY_DEFAULT = 'from:(shopify.com OR shopifyemail.com) subject:(order) newer_than:30d';
 const MAX_ORDER_READS_PER_RUN = 10;
 
 function inboxSheet() {
@@ -748,7 +749,7 @@ function checkShopifyEmails(result) {
 // (e.g. Co-Packing) until someone taps Add in the app.
 // Set the Script Property GRANOLA_KID_EMAIL to the Granola Kid address so only its forwards are read;
 // or replace the whole search with DOC_GMAIL_QUERY.
-const DOC_GMAIL_QUERY_DEFAULT = 'newer_than:30d -from:shopify.com (subject:(fwd OR fw) OR from:(madefreshfoods.com OR madefresh OR madefreshfoods OR "made fresh"))';
+const DOC_GMAIL_QUERY_DEFAULT = 'newer_than:30d -from:(shopify.com OR shopifyemail.com) (subject:(fwd OR fw) OR from:(madefreshfoods.com OR madefresh OR madefreshfoods OR "made fresh"))';
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 const READABLE_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp", "image/gif"];
 
@@ -758,7 +759,7 @@ function checkForwardedDocs(result) {
   // so nothing else forwarded to this inbox is ever looked at.
   const gk = String(props.getProperty("GRANOLA_KID_EMAIL") || "").trim();
   const query = props.getProperty("DOC_GMAIL_QUERY") ||
-    (gk ? 'newer_than:30d -from:shopify.com (from:' + gk + ' OR from:(madefreshfoods.com OR madefresh OR madefreshfoods OR "made fresh"))' : DOC_GMAIL_QUERY_DEFAULT);
+    (gk ? 'newer_than:30d -from:(shopify.com OR shopifyemail.com) (from:' + gk + ' OR from:(madefreshfoods.com OR madefresh OR madefreshfoods OR "made fresh"))' : DOC_GMAIL_QUERY_DEFAULT);
   const knownIncome = knownOrderNumbers();
   const knownExpense = knownExpenseNumbers();
   const seen = seenMessageIds();
@@ -790,6 +791,12 @@ function checkForwardedDocs(result) {
     const num = String(inv.documentNumber || "").replace(/\D+/g, "");
     if (!inv.isBusinessDocument || !(inv.total > 0)) {
       sh.appendRow([fmtYmd(m.getDate()), "", String(m.getSubject() || "").slice(0, 80), "", "", "", "", "", "", "ignored", "", id, "", "Not an order or invoice"]);
+      seen[id] = true; result.notOrders++; continue;
+    }
+    if (inv.kind === "income") {
+      // Store orders are entered in Shopify, and its confirmation is what gets imported.
+      // Reading the forwarded PO too would count the same order twice under two numbers.
+      sh.appendRow([fmtYmd(m.getDate()), num, inv.vendorOrCustomer, "", "", "", "", "", "", "ignored", "", id, "", "Order: comes in through Shopify instead"]);
       seen[id] = true; result.notOrders++; continue;
     }
     const known = inv.kind === "income" ? knownIncome : knownExpense;
@@ -855,4 +862,31 @@ function handleInbox(p) {
   sh.getRange(p.id, 10).setValue("added");
   sh.getRange(p.id, 4).setValue(p.source === "Wholesale" ? "Wholesale" : "DTC");
   return { ok: true, row: row };
+}
+
+
+// "Add all" in the app: one Income line per day for DTC orders (e.g. a POS event),
+// like "Shopify DTC #3170-3202". Every listed inbox row must still be new and match its order number.
+function combineInbox(p) {
+  const sh = SS.getSheetByName(INBOX_SHEET);
+  const ids = Array.isArray(p.ids) ? p.ids : [], nums = Array.isArray(p.orderNumbers) ? p.orderNumbers : [];
+  if (!sh || ids.length < 2 || ids.length !== nums.length) return { error: "bad_request" };
+  const rows = ids.map((id, k) => {
+    if (!id || id < 2 || id > sh.getLastRow()) return null;
+    const r = sh.getRange(id, 1, 1, INBOX_HEADERS.length).getValues()[0];
+    return String(r[1]) === String(nums[k]) && r[9] === "new" && r[14] !== "expense" ? { id: id, r: r } : null;
+  });
+  if (rows.some(x => !x)) return { error: "row_changed" };
+  const numbers = rows.map(x => parseInt(x.r[1], 10)).filter(n => !isNaN(n)).sort((a, b) => a - b);
+  const total = roundedMoney(rows.reduce((s, x) => s + moneyValue(x.r[4]), 0));
+  const allPaid = rows.every(x => x.r[8] === "yes");
+  const d = rows[0].r[12];
+  const date = d instanceof Date ? fmtYmd(d) : String(d || rows[0].r[0] || "");
+  const label = "Shopify DTC #" + numbers[0] + "-" + numbers[numbers.length - 1] + " (" + rows.length + " orders)";
+  const inc = SS.getSheetByName("Income");
+  const row = inc.getLastRow() + 1;
+  inc.getRange(row, 1, 1, 7).setValues([[date, "🛍️ DTC", "", total, allPaid ? "yes" : "no", "", ""]]);
+  inc.getRange(row, 3).setNumberFormat("@").setValue(label);
+  rows.forEach(x => { sh.getRange(x.id, 10).setValue("added"); sh.getRange(x.id, 14).setValue("Combined into " + label); });
+  return { ok: true, row: row, label: label, total: total };
 }
