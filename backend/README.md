@@ -52,3 +52,12 @@ The backend checks this Google account's Gmail once a day (about 6 am) for Shopi
 3. To turn it off, run **stopOrderImport**.
 
 The script reads the Gmail of the Google account that owns this Apps Script project. If Shopify emails go to a different account, forward them to this one, or set the Script Property `ORDER_GMAIL_QUERY` to match how they arrive (default: `from:shopify.com subject:(order) newer_than:30d`).
+
+
+## Forwarded store orders and Made Fresh invoices
+
+The same check also reads:
+- **Store orders you forward** from the Granola Kid Gmail to this account. They arrive as Wholesale orders, with the email's PDF or photo saved as the order attachment.
+- **Made Fresh invoices**, forwarded automatically by a Gmail filter in the Granola Kid account. They arrive as Co-Packing expenses with GST, with the invoice PDF attached.
+
+Each one appears in the app under **New from Gmail** to Add or Skip. Numbers already in Income or Expenses are skipped. Set the Script Property `GRANOLA_KID_EMAIL` to the Granola Kid address, so that only forwards from it, plus Made Fresh's own emails, are ever read.

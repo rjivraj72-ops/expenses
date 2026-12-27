@@ -423,8 +423,9 @@ const MAX_INVOICE_BASE64 = 8 * 1024 * 1024;
 const INVOICE_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["kind", "vendor_or_customer", "document_number", "date", "currency", "subtotal", "taxes", "total", "paid", "description", "expense_category", "income_source", "notes"],
+  required: ["is_business_document", "kind", "vendor_or_customer", "document_number", "date", "currency", "subtotal", "taxes", "total", "paid", "description", "expense_category", "income_source", "notes"],
   properties: {
+    is_business_document: { type: "boolean", description: "true if this is an order, invoice, bill or receipt involving The Granola Kid; false for anything else (newsletters, personal mail, chat)" },
     kind: { type: "string", enum: ["expense", "income"], description: "expense = a bill/receipt The Granola Kid pays; income = an invoice The Granola Kid issued or money paid to it" },
     vendor_or_customer: { type: "string", description: "Expense: who issued the bill. Income: the customer." },
     document_number: { type: "string", description: "Invoice/bill/order number, or empty string" },
@@ -457,7 +458,8 @@ const INVOICE_SCHEMA = {
 const INVOICE_SYSTEM = "You read bills, receipts and invoices for The Granola Kid, a small granola business in North Vancouver, BC, Canada, registered for GST. " +
   "Extract the fields exactly as printed. Never invent numbers: if something is not on the document, use 0 or an empty string and say so in notes. " +
   "List every tax line separately, even when several provinces appear on one bill. " +
-  "Retail customers buying through Shopify are DTC; stores and distributors such as IGA, Stong's Market and Fresh St. Market are Wholesale.";
+  "Retail customers buying through Shopify are DTC; stores and distributors such as IGA, Stong's Market and Fresh St. Market are Wholesale. " +
+  "An order a store sends to The Granola Kid is income (Wholesale), even before it is invoiced. Made Fresh Foods (MFF) is The Granola Kid's co-packer: its invoices are expenses in Co-Packing.";
 
 // Which taxes can be claimed back as input tax credits by a BC GST registrant.
 // GST and HST (any province) are claimable; PST, QST and RST are not — they are part of the cost.
@@ -479,6 +481,7 @@ function summariseInvoice(inv) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(inv.date || ""))) warnings.push("Couldn't read the date.");
   if (inv.notes) warnings.push(String(inv.notes));
   return {
+    isBusinessDocument: inv.is_business_document !== false,
     kind: inv.kind === "income" ? "income" : "expense",
     vendorOrCustomer: String(inv.vendor_or_customer || ""),
     documentNumber: String(inv.document_number || ""),
@@ -519,11 +522,20 @@ function parseInvoice(p) {
     return { error: "invoice_unsupported_type" };
   }
 
+  return readDocument([fileBlock, { type: "text", text: "Extract this document for bookkeeping." }]);
+}
+
+// Sends content blocks (PDF / image / text) to the Claude reader and returns { ok, invoice } or { error }.
+function readDocument(content) {
+  const props = PropertiesService.getScriptProperties();
+  const key = props.getProperty("ANTHROPIC_API_KEY");
+  if (!key) return { error: "invoice_reader_not_configured" };
+  const model = props.getProperty("INVOICE_MODEL") || INVOICE_MODEL_DEFAULT;
   const body = {
     model: model,
     max_tokens: 4000,
     system: INVOICE_SYSTEM,
-    messages: [{ role: "user", content: [fileBlock, { type: "text", text: "Extract this document for bookkeeping." }] }],
+    messages: [{ role: "user", content: content }],
     output_config: { format: { type: "json_schema", schema: INVOICE_SCHEMA } }
   };
 
@@ -565,7 +577,7 @@ function parseInvoice(p) {
 // =====================================================================
 
 const INBOX_SHEET = "Order Inbox";
-const INBOX_HEADERS = ["Received", "Order #", "Customer", "Source", "Amount", "Subtotal", "Shipping", "Taxes", "Paid", "Status", "Email", "Message ID", "Order date", "Notes"];
+const INBOX_HEADERS = ["Received", "Order #", "Customer", "Source", "Amount", "Subtotal", "Shipping", "Taxes", "Paid", "Status", "Email", "Message ID", "Order date", "Notes", "Type", "Category", "GST", "Attachment"];
 const ORDER_GMAIL_QUERY_DEFAULT = 'from:shopify.com subject:(order) newer_than:30d';
 const MAX_ORDER_READS_PER_RUN = 10;
 
@@ -576,6 +588,8 @@ function inboxSheet() {
     sh.getRange(1, 1, 1, INBOX_HEADERS.length).setValues([INBOX_HEADERS]).setFontWeight("bold");
     sh.setFrozenRows(1);
     sh.getRange("B:B").setNumberFormat("@");
+  } else if (sh.getRange(1, INBOX_HEADERS.length).getValue() !== INBOX_HEADERS[INBOX_HEADERS.length - 1]) {
+    sh.getRange(1, 1, 1, INBOX_HEADERS.length).setValues([INBOX_HEADERS]).setFontWeight("bold");
   }
   return sh;
 }
@@ -584,7 +598,7 @@ function getInboxRows() {
   const sh = SS.getSheetByName(INBOX_SHEET);
   if (!sh || sh.getLastRow() < 2) return [];
   return sh.getRange(2, 1, sh.getLastRow() - 1, INBOX_HEADERS.length).getValues()
-    .map((r, k) => ({ id: k + 2, received: r[0], orderNumber: String(r[1] || ""), customer: String(r[2] || ""), source: String(r[3] || ""), amount: moneyValue(r[4]), subtotal: moneyValue(r[5]), shipping: moneyValue(r[6]), taxes: String(r[7] || ""), paid: String(r[8] || "no"), status: String(r[9] || ""), email: String(r[10] || ""), orderDate: r[12], notes: String(r[13] || "") }))
+    .map((r, k) => ({ id: k + 2, received: r[0], orderNumber: String(r[1] || ""), customer: String(r[2] || ""), source: String(r[3] || ""), amount: moneyValue(r[4]), subtotal: moneyValue(r[5]), shipping: moneyValue(r[6]), taxes: String(r[7] || ""), paid: String(r[8] || "no"), status: String(r[9] || ""), email: String(r[10] || ""), orderDate: r[12], notes: String(r[13] || ""), type: r[14] === "expense" ? "expense" : "income", category: String(r[15] || ""), gst: moneyValue(r[16]), attachment: String(r[17] || "") }))
     .filter(r => r.status === "new");
 }
 
@@ -602,6 +616,16 @@ function knownOrderNumbers() {
   }
   const sh = SS.getSheetByName(INBOX_SHEET);
   if (sh && sh.getLastRow() > 1) sh.getRange(2, 2, sh.getLastRow() - 1, 1).getValues().forEach(r => { if (r[0]) known[String(r[0])] = true; });
+  return known;
+}
+
+// Every invoice number already in Expenses (e.g. "MadeFresh Foods BC inv #40898").
+function knownExpenseNumbers() {
+  const known = {};
+  const ex = SS.getSheetByName("Expenses");
+  if (ex && ex.getLastRow() > 1) ex.getRange(2, 2, ex.getLastRow() - 1, 1).getValues().forEach(r => { (String(r[0] || "").match(/\d{3,}/g) || []).forEach(n => { known[n] = true; }); });
+  const sh = SS.getSheetByName(INBOX_SHEET);
+  if (sh && sh.getLastRow() > 1) sh.getRange(2, 2, sh.getLastRow() - 1, 15).getValues().forEach(r => { if (r[0] && r[13] === "expense") known[String(r[0])] = true; });
   return known;
 }
 
@@ -664,6 +688,17 @@ function checkShopifyOrders() {
   if (!lock.tryLock(30000)) return { skipped: "busy" };
   const result = { queued: 0, alreadyKnown: 0, notOrders: 0, errors: [] };
   try {
+    checkShopifyEmails(result);
+    checkForwardedDocs(result);
+  } finally {
+    lock.releaseLock();
+  }
+  console.log(JSON.stringify(result));
+  return result;
+}
+
+function checkShopifyEmails(result) {
+  {
     const query = PropertiesService.getScriptProperties().getProperty("ORDER_GMAIL_QUERY") || ORDER_GMAIL_QUERY_DEFAULT;
     const known = knownOrderNumbers();
     const seen = seenMessageIds();
@@ -700,11 +735,79 @@ function checkShopifyOrders() {
       sh.getRange(sh.getLastRow(), 2).setNumberFormat("@").setValue(num);
       known[num] = true; seen[id] = true; result.queued++;
     }
-  } finally {
-    lock.releaseLock();
   }
-  console.log(JSON.stringify(result));
-  return result;
+}
+
+// ---------------------------------------------------------------------
+// Forwarded store orders and Made Fresh invoices
+// ---------------------------------------------------------------------
+// Store orders: forward the store's email from the Granola Kid Gmail to this one.
+// Made Fresh invoices: a Gmail filter in the Granola Kid account forwards them here.
+// Each one is read (email text + any PDF or photo attached), the attachment is saved
+// to Drive, and it waits in the Order Inbox as income (Wholesale) or an expense
+// (e.g. Co-Packing) until someone taps Add in the app.
+// Set the Script Property GRANOLA_KID_EMAIL to the Granola Kid address so only its forwards are read;
+// or replace the whole search with DOC_GMAIL_QUERY.
+const DOC_GMAIL_QUERY_DEFAULT = 'newer_than:30d -from:shopify.com (subject:(fwd OR fw) OR from:(madefresh OR madefreshfoods OR "made fresh" OR mff))';
+const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+const READABLE_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp", "image/gif"];
+
+function checkForwardedDocs(result) {
+  const props = PropertiesService.getScriptProperties();
+  // With GRANOLA_KID_EMAIL set, only forwards from that address (plus Made Fresh) are read,
+  // so nothing else forwarded to this inbox is ever looked at.
+  const gk = String(props.getProperty("GRANOLA_KID_EMAIL") || "").trim();
+  const query = props.getProperty("DOC_GMAIL_QUERY") ||
+    (gk ? 'newer_than:30d -from:shopify.com (from:' + gk + ' OR from:(madefresh OR madefreshfoods OR "made fresh" OR mff))' : DOC_GMAIL_QUERY_DEFAULT);
+  const knownIncome = knownOrderNumbers();
+  const knownExpense = knownExpenseNumbers();
+  const seen = seenMessageIds();
+  const sh = inboxSheet();
+  const messages = [];
+  GmailApp.search(query, 0, 40).forEach(t => t.getMessages().forEach(m => messages.push({ m: m, t: t })));
+  messages.sort((a, b) => a.m.getDate() - b.m.getDate());
+  let reads = 0;
+  for (let k = 0; k < messages.length; k++) {
+    const m = messages[k].m, id = m.getId();
+    if (seen[id]) continue;
+    if (reads >= MAX_ORDER_READS_PER_RUN) break;
+    reads++;
+    const files = m.getAttachments({ includeInlineImages: false })
+      .filter(a => READABLE_TYPES.indexOf(String(a.getContentType()).toLowerCase()) >= 0 && a.getSize() <= MAX_ATTACHMENT_BYTES)
+      .slice(0, 3);
+    const content = files.map(a => {
+      const type = String(a.getContentType()).toLowerCase();
+      const data = Utilities.base64Encode(a.getBytes());
+      return type === "application/pdf"
+        ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: data } }
+        : { type: "image", source: { type: "base64", media_type: type, data: data } };
+    });
+    content.push({ type: "text", text: "Email (may be forwarded)\nFrom: " + m.getFrom() + "\nSubject: " + m.getSubject() + "\nDate: " + m.getDate() +
+      "\n\n" + String(m.getPlainBody() || "").slice(0, 12000) + "\n\nExtract the order or invoice in this email (and its attachments) for bookkeeping." });
+    const res = readDocument(content);
+    if (res.error) { result.errors.push(res.error); continue; }
+    const inv = res.invoice;
+    const num = String(inv.documentNumber || "").replace(/\D+/g, "");
+    if (!inv.isBusinessDocument || !(inv.total > 0)) {
+      sh.appendRow([fmtYmd(m.getDate()), "", String(m.getSubject() || "").slice(0, 80), "", "", "", "", "", "", "ignored", "", id, "", "Not an order or invoice"]);
+      seen[id] = true; result.notOrders++; continue;
+    }
+    const known = inv.kind === "income" ? knownIncome : knownExpense;
+    if (num && known[num]) { result.alreadyKnown++; seen[id] = true; sh.appendRow([fmtYmd(m.getDate()), num, inv.vendorOrCustomer, "", "", "", "", "", "", "duplicate", "", id, "", "Already in the app"]); continue; }
+    let attachment = "";
+    if (files.length) { try { const a = files[0]; attachment = saveFile({ data: Utilities.base64Encode(a.getBytes()), mime: a.getContentType(), filename: (inv.kind === "income" ? "order_" : "invoice_") + (num || id) + "_" + a.getName() }); } catch (err) { result.errors.push("attachment: " + err); } }
+    const who = inv.vendorOrCustomer || "Unknown";
+    const label = inv.kind === "income" ? who : (who + (num ? " inv #" + num : "")).slice(0, 90);
+    const taxes = (inv.taxes || []).map(t => t.label + " " + t.amount.toFixed(2)).join("; ");
+    const amount = inv.kind === "income" ? inv.total : inv.expenseAmount;
+    const category = inv.kind === "income" ? "" : inv.expenseCategory;
+    sh.appendRow([fmtYmd(m.getDate()), num, label, inv.kind === "income" ? inv.incomeSource : category, amount, inv.subtotal, 0, taxes,
+      inv.paid ? "yes" : "no", "new", messages[k].t.getPermalink(), id, inv.date || fmtYmd(m.getDate()), (inv.warnings || []).join(" ").slice(0, 200),
+      inv.kind, category, inv.kind === "income" ? 0 : inv.claimableTax, attachment]);
+    sh.getRange(sh.getLastRow(), 2).setNumberFormat("@").setValue(num);
+    if (num) known[num] = true;
+    seen[id] = true; result.queued++;
+  }
 }
 
 // Run once from the editor: asks for Gmail permission, checks the inbox now, and
@@ -728,6 +831,18 @@ function handleInbox(p) {
   if (String(r[1]) !== String(p.orderNumber || "")) return { error: "row_changed" };
   if (r[9] !== "new") return { error: "already_handled" };
   if (p.action === "inboxSkip") { sh.getRange(p.id, 10).setValue("skipped"); return { ok: true }; }
+  const attachment = String(r[17] || "");
+  if (r[14] === "expense") {
+    const CAT = { "Co-Packing": "📦 Co-Packing", "Ingredients": "🌾 Ingredients", "Bags & Boxes": "🏷️ Bags & Boxes", "Shipping & Gas": "🚚 Shipping & Gas", "Tech & Office": "💻 Tech & Office", "Ads & Promo": "📢 Ads & Promo", "Business Meal": "☕ Business Meal", "Bank Fees": "🏦 Bank Fees", "Debt Repayment": "💳 Debt Repayment" };
+    const cat = String(p.category || r[15] || "Co-Packing");
+    const date = r[12] instanceof Date ? fmtYmd(r[12]) : String(r[12] || r[0] || "");
+    const out = handleChange({ action: "add", type: "expense", date: date, description: String(r[2] || ""), category: CAT[cat] || cat, amount: moneyValue(r[4]), gstExact: moneyValue(r[16]), paid: p.paid === "yes" ? "yes" : "no" });
+    if (out && out.error) return out;
+    const ex = SS.getSheetByName("Expenses");
+    if (attachment) ex.getRange(ex.getLastRow(), 8).setValue(attachment);
+    sh.getRange(p.id, 10).setValue("added");
+    return { ok: true, row: ex.getLastRow() };
+  }
   const source = p.source === "Wholesale" ? "🏢 Wholesale" : "🛍️ DTC";
   const paid = p.paid === "yes" ? "yes" : "no";
   const orderDate = r[12] instanceof Date ? fmtYmd(r[12]) : String(r[12] || r[0] || "");
@@ -736,6 +851,7 @@ function handleInbox(p) {
   const row = inc.getLastRow() + 1;
   inc.getRange(row, 1, 1, 7).setValues([[orderDate, source, "", moneyValue(r[4]), paid, "", ""]]);
   inc.getRange(row, 3).setNumberFormat("@").setValue(customer);
+  if (attachment) inc.getRange(row, 6).setValue(attachment);
   sh.getRange(p.id, 10).setValue("added");
   sh.getRange(p.id, 4).setValue(p.source === "Wholesale" ? "Wholesale" : "DTC");
   return { ok: true, row: row };
