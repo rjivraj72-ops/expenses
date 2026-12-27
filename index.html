@@ -1214,7 +1214,7 @@ function updateDots() { document.querySelectorAll("#pinDots .dot").forEach((d, i
 document.addEventListener("keydown", e => { if (pinLocked) return; if (document.getElementById("pin-screen").style.display === "none") return; if (e.key >= "0" && e.key <= "9") pinKey(parseInt(e.key)); else if (e.key === "Backspace") pinDel(); });
 const $ = id => document.getElementById(id);
 // Bump these when you ship. CI checks ORDER_VERSION matches create-order.html.
-const APP_VERSION = "v1.23.0";
+const APP_VERSION = "v1.24.0";
 const ORDER_VERSION = "v1.14.1";
 $("footerVersion").textContent = APP_VERSION;
 const API = "https://script.google.com/macros/s/AKfycbyTeqbHXcfc1aOKpZd3dFzbjQrKcKjhF2UjEDa0jhIp8dz7IEYQY9ZtDVmuEGMY6Qr0/exec";
@@ -2158,7 +2158,7 @@ function renderInbox() {
    </div>`;
  }).join("");
  box.innerHTML = `<div class="ib-head"><span class="ib-title">📬 New from Gmail (${orderInbox.length})</span>${orderInbox.length > 1 ? `<button type="button" class="ib-all" onclick="inboxAddAll()">Add all</button>` : ""}</div>
-   <div class="ib-sub">Orders and bills found in Gmail. Check each one, then Add it or Skip it.</div>${rows}`;
+   <div class="ib-sub">Orders and bills found in Gmail. Check each one, then Add it or Skip it.${orderInbox.filter(o => o.type !== "expense" && (inboxChoice[o.orderNumber] || o.source) !== "Wholesale").length > 1 ? " <b>Add all</b> puts each day\u2019s DTC orders in as one line." : ""}</div>${rows}`;
 }
 async function checkOrdersNow() {
  haptic(20);
@@ -2188,9 +2188,29 @@ async function inboxAct(k, action, quiet) {
 }
 async function inboxAddAll() {
  haptic(20);
- let n = 0; for (let k = 0; k < orderInbox.length; k++) { if (await inboxAct(k, "inboxAdd", true)) n++; }
+ const srcOf = o => inboxChoice[o.orderNumber] || (o.source === "Wholesale" ? "Wholesale" : "DTC");
+ // DTC orders from the same day (e.g. a POS event) go in as one line; wholesale orders and bills stay separate.
+ const groups = {};
+ orderInbox.forEach((o, k) => { if (o.type !== "expense" && srcOf(o) === "DTC") { const d = fmtDate(o.orderDate) || fmtDate(o.received) || "?"; (groups[d] = groups[d] || []).push(k); } });
+ const combinedIdx = new Set();
+ let lines = 0, orders = 0, failed = 0;
+ for (const d of Object.keys(groups)) {
+   const ks = groups[d]; if (ks.length < 2) continue;
+   const list = ks.map(k => orderInbox[k]);
+   try {
+     const res = await post({ action: "inboxCombine", ids: list.map(o => o.id), orderNumbers: list.map(o => o.orderNumber) });
+     list.forEach(o => { o._done = true; }); ks.forEach(k => combinedIdx.add(k));
+     addActivity(`Added ${list.length} DTC orders as one line: ${res.label || d}`);
+     lines++; orders += list.length;
+   } catch (err) { failed++; showToast(friendlyError(err)); }
+ }
+ for (let k = 0; k < orderInbox.length; k++) {
+   if (combinedIdx.has(k) || orderInbox[k]._done) continue;
+   if (await inboxAct(k, "inboxAdd", true)) { lines++; orders++; } else failed++;
+ }
  orderInbox = orderInbox.filter(x => !x._done); renderInbox();
- showToast(`✓ Added ${n} order${n === 1 ? "" : "s"}`); delayedFetchData(600, "Synced with Sheet");
+ showToast(`✓ Added ${orders} item${orders === 1 ? "" : "s"}${lines < orders ? ` as ${lines} line${lines === 1 ? "" : "s"}` : ""}${failed ? ` · ${failed} couldn't be added` : ""}`);
+ delayedFetchData(600, "Synced with Sheet");
 }
 const INCOME_TEXT = ["source", "customer", "paid", "receipt", "fulfilled", "signed"];
 const EXPENSE_TEXT = ["description", "category", "paid", "receipt"];

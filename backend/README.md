@@ -57,7 +57,12 @@ The script reads the Gmail of the Google account that owns this Apps Script proj
 ## Forwarded store orders and Made Fresh invoices
 
 The same check also reads:
-- **Store orders you forward** from the Granola Kid Gmail to this account. They arrive as Wholesale orders, with the email's PDF or photo saved as the order attachment.
+- **Bills you forward** from the Granola Kid Gmail to this account. Forwarded store orders are ignored: orders are entered in Shopify, and Shopify's confirmation is what gets imported.
 - **Made Fresh invoices**, forwarded automatically by a Gmail filter in the Granola Kid account. They arrive as Co-Packing expenses with GST, with the invoice PDF attached.
 
 Each one appears in the app under **New from Gmail** to Add or Skip. Numbers already in Income or Expenses are skipped. Set the Script Property `GRANOLA_KID_EMAIL` to the Granola Kid address, so that only forwards from it, plus Made Fresh's own emails, are ever read.
+
+
+## Event sales
+
+Shopify's order emails (from shopify.com or shopifyemail.com) cover website, POS and wholesale orders, as long as the staff notification recipient is set to **All** locations. In the app, **Add all** puts each day's DTC orders in as one Income line, e.g. `Shopify DTC #3210-3213 (3 orders)`. Wholesale orders and bills always stay separate.
