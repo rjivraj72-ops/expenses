@@ -657,7 +657,27 @@ const ORDER_SCHEMA = {
   }
 };
 
-function readOrderEmail(subject, body) {
+// A date read from an email can lack a year ("Dec 27"), and the reader may guess the wrong one.
+// Dates in this year or last year (and not in the future) are kept. Otherwise, if moving the date
+// to the year the email was sent (or the year before) puts it within 60 days, use that; if not,
+// use the day the email was sent.
+function sensibleDate(read, sent) {
+  const sentYmd = fmtYmd(sent);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(read || ""));
+  if (!m) return sentYmd;
+  const days = ymd => Math.round((new Date(ymd + "T12:00:00") - new Date(sentYmd + "T12:00:00")) / 86400000);
+  if (Math.abs(days(m[0])) <= 60) return m[0];
+  const year = +sentYmd.slice(0, 4);
+  // A real older document (this year or last, not in the future) keeps its date.
+  if ((+m[1] === year || +m[1] === year - 1) && days(m[0]) <= 7) return m[0];
+  for (const y of [year, year - 1]) {
+    const candidate = y + "-" + m[2] + "-" + m[3];
+    if (Math.abs(days(candidate)) <= 60) return candidate;
+  }
+  return sentYmd;
+}
+
+function readOrderEmail(subject, body, sent) {
   const props = PropertiesService.getScriptProperties();
   const key = props.getProperty("ANTHROPIC_API_KEY");
   if (!key) throw new Error("invoice_reader_not_configured");
@@ -670,7 +690,7 @@ function readOrderEmail(subject, body) {
       model: model,
       max_tokens: 2000,
       system: "You read Shopify order notification emails for The Granola Kid, a small granola business in North Vancouver, BC. Extract the fields exactly as written. Never invent numbers: use 0 or an empty string when something isn't in the email.",
-      messages: [{ role: "user", content: "Subject: " + subject + "\n\n" + String(body || "").slice(0, 15000) }],
+      messages: [{ role: "user", content: "This email was sent on " + (sent ? fmtYmd(sent) : "an unknown date") + ". If a date in it has no year, use the year the email was sent.\n\nSubject: " + subject + "\n\n" + String(body || "").slice(0, 15000) }],
       output_config: { format: { type: "json_schema", schema: ORDER_SCHEMA } }
     }),
     muteHttpExceptions: true
@@ -719,7 +739,7 @@ function checkShopifyEmails(result) {
       if (reads >= MAX_ORDER_READS_PER_RUN) break;
       reads++;
       let o;
-      try { o = readOrderEmail(subject, m.getPlainBody()); }
+      try { o = readOrderEmail(subject, m.getPlainBody(), m.getDate()); }
       catch (err) { result.errors.push(String(err && err.message || err)); continue; }
       const num = String(o.order_number || (quick && quick[1]) || "").replace(/\D+/g, "");
       if (!o.is_order || !num) {
@@ -730,7 +750,8 @@ function checkShopifyEmails(result) {
       if (known[num]) { result.alreadyKnown++; seen[id] = true; continue; }
       const who = (o.company || o.customer_name || "Shopify order").trim();
       const taxes = (o.taxes || []).map(t => t.label + " " + roundedMoney(t.amount).toFixed(2)).join("; ");
-      const orderDate = /^\d{4}-\d{2}-\d{2}$/.test(String(o.order_date || "")) ? o.order_date : fmtYmd(m.getDate());
+      // Shopify sends this email the moment the order is submitted, so that day is the order date.
+      const orderDate = fmtYmd(m.getDate());
       sh.appendRow([fmtYmd(m.getDate()), num, who, o.is_wholesale ? "Wholesale" : "DTC", roundedMoney(o.total), roundedMoney(o.subtotal), roundedMoney(o.shipping), taxes,
         o.payment_status === "paid" ? "yes" : "no", "new", messages[k].t.getPermalink(), id, orderDate, String(o.notes || "").slice(0, 200)]);
       sh.getRange(sh.getLastRow(), 2).setNumberFormat("@").setValue(num);
@@ -783,7 +804,7 @@ function checkForwardedDocs(result) {
         ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: data } }
         : { type: "image", source: { type: "base64", media_type: type, data: data } };
     });
-    content.push({ type: "text", text: "Email (may be forwarded)\nFrom: " + m.getFrom() + "\nSubject: " + m.getSubject() + "\nDate: " + m.getDate() +
+    content.push({ type: "text", text: "If a date has no year, use the year this email was sent (" + fmtYmd(m.getDate()) + ").\nEmail (may be forwarded)\nFrom: " + m.getFrom() + "\nSubject: " + m.getSubject() + "\nDate: " + m.getDate() +
       "\n\n" + String(m.getPlainBody() || "").slice(0, 12000) + "\n\nExtract the order or invoice in this email (and its attachments) for bookkeeping." });
     const res = readDocument(content);
     if (res.error) { result.errors.push(res.error); continue; }
@@ -809,7 +830,7 @@ function checkForwardedDocs(result) {
     const amount = inv.kind === "income" ? inv.total : inv.expenseAmount;
     const category = inv.kind === "income" ? "" : inv.expenseCategory;
     sh.appendRow([fmtYmd(m.getDate()), num, label, inv.kind === "income" ? inv.incomeSource : category, amount, inv.subtotal, 0, taxes,
-      inv.paid ? "yes" : "no", "new", messages[k].t.getPermalink(), id, inv.date || fmtYmd(m.getDate()), (inv.warnings || []).join(" ").slice(0, 200),
+      inv.paid ? "yes" : "no", "new", messages[k].t.getPermalink(), id, sensibleDate(inv.date, m.getDate()), (inv.warnings || []).join(" ").slice(0, 200),
       inv.kind, category, inv.kind === "income" ? 0 : inv.claimableTax, attachment]);
     sh.getRange(sh.getLastRow(), 2).setNumberFormat("@").setValue(num);
     if (num) known[num] = true;
