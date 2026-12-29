@@ -49,6 +49,8 @@ function roundedMoney(value) {
 // Older versions of the app don't send gst at all — they get 5% like before.
 const MAX_TAX_RATE = 0.15;
 function expenseGst(p, amount) {
+  // Donations to a charity never carry GST.
+  if (String(p.category || "").indexOf("Donations") >= 0) return 0;
   if (p.gstExact !== undefined && p.gstExact !== null && p.gstExact !== "") {
     const exact = roundedMoney(p.gstExact);
     if (exact < 0 || exact > roundedMoney(amount * MAX_TAX_RATE) + 0.01) throw new Error("gst_exact_out_of_range");
@@ -421,7 +423,7 @@ function saveReceipt(sheet, row, type, r) {
 
 const INVOICE_MODEL_DEFAULT = "claude-sonnet-5-5";
 const ANTHROPIC_VERSION = "2026-10-21";
-const EXPENSE_CATEGORIES = ["Co-Packing", "Ingredients", "Bags & Boxes", "Shipping & Gas", "Tech & Office", "Ads & Promo", "Business Meal", "Bank Fees", "Debt Repayment"];
+const EXPENSE_CATEGORIES = ["Co-Packing", "Ingredients", "Bags & Boxes", "Shipping & Gas", "Tech & Office", "Ads & Promo", "Business Meal", "Bank Fees", "Debt Repayment", "Donations"];
 const INCOME_SOURCES = ["DTC", "Wholesale", "GST Refund"];
 const MAX_INVOICE_BASE64 = 8 * 1024 * 1024;
 
@@ -464,7 +466,7 @@ const INVOICE_SYSTEM = "You read bills, receipts and invoices for The Granola Ki
   "Extract the fields exactly as printed. Never invent numbers: if something is not on the document, use 0 or an empty string and say so in notes. " +
   "List every tax line separately, even when several provinces appear on one bill. " +
   "Retail customers buying through Shopify are DTC; stores and distributors such as IGA, Stong's Market and Fresh St. Market are Wholesale. " +
-  "An order a store sends to The Granola Kid is income (Wholesale), even before it is invoiced. Made Fresh Foods (MFF) is The Granola Kid's co-packer: its invoices are expenses in Co-Packing.";
+  "A charitable donation receipt (e.g. from DSRF) is an expense in Donations, with no GST. An order a store sends to The Granola Kid is income (Wholesale), even before it is invoiced. Made Fresh Foods (MFF) is The Granola Kid's co-packer: its invoices are expenses in Co-Packing.";
 
 // Which taxes can be claimed back as input tax credits by a BC GST registrant.
 // GST and HST (any province) are claimable; PST, QST and RST are not — they are part of the cost.
@@ -865,7 +867,7 @@ function handleInbox(p) {
   if (p.action === "inboxSkip") { sh.getRange(p.id, 10).setValue("skipped"); return { ok: true }; }
   const attachment = String(r[17] || "");
   if (r[14] === "expense") {
-    const CAT = { "Co-Packing": "📦 Co-Packing", "Ingredients": "🌾 Ingredients", "Bags & Boxes": "🏷️ Bags & Boxes", "Shipping & Gas": "🚚 Shipping & Gas", "Tech & Office": "💻 Tech & Office", "Ads & Promo": "📢 Ads & Promo", "Business Meal": "☕ Business Meal", "Bank Fees": "🏦 Bank Fees", "Debt Repayment": "💳 Debt Repayment" };
+    const CAT = { "Co-Packing": "📦 Co-Packing", "Ingredients": "🌾 Ingredients", "Bags & Boxes": "🏷️ Bags & Boxes", "Shipping & Gas": "🚚 Shipping & Gas", "Tech & Office": "💻 Tech & Office", "Ads & Promo": "📢 Ads & Promo", "Business Meal": "☕ Business Meal", "Bank Fees": "🏦 Bank Fees", "Debt Repayment": "💳 Debt Repayment", "Donations": "🎗️ Donations" };
     const cat = String(p.category || r[15] || "Co-Packing");
     const date = r[12] instanceof Date ? fmtYmd(r[12]) : String(r[12] || r[0] || "");
     const out = handleChange({ action: "add", type: "expense", date: date, description: String(r[2] || ""), category: CAT[cat] || cat, amount: moneyValue(r[4]), gstExact: moneyValue(r[16]), paid: p.paid === "yes" ? "yes" : "no" });
