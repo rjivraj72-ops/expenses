@@ -243,6 +243,10 @@ function doPost(e) {
 
   if (p.action === "fetch") return jsonOutput(buildPayload());
 
+  // Remind with attachment: send back a file the app saved (signed invoice / order copy).
+  // Only files in the app's own "Granola Kid Receipts" Drive folder are ever returned.
+  if (p.action === "getFile") return jsonOutput(getAppFile(p.url));
+
   // "Check Gmail now" from the app. checkShopifyOrders takes its own lock.
   if (p.action === "checkOrders") {
     try {
@@ -910,4 +914,21 @@ function combineInbox(p) {
   inc.getRange(row, 3).setNumberFormat("@").setValue(label);
   rows.forEach(x => { sh.getRange(x.id, 10).setValue("added"); sh.getRange(x.id, 14).setValue("Combined into " + label); });
   return { ok: true, row: row, label: label, total: total };
+}
+
+
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+function getAppFile(url) {
+  const m = /[?&]id=([\w-]{20,})/.exec(String(url || "")) || /\/d\/([\w-]{20,})/.exec(String(url || ""));
+  if (!m) return { error: "bad_request" };
+  let file;
+  try { file = DriveApp.getFileById(m[1]); } catch (err) { return { error: "file_not_found" }; }
+  const folderId = getFolder().getId();
+  const parents = file.getParents();
+  let inAppFolder = false;
+  while (parents.hasNext()) { if (parents.next().getId() === folderId) { inAppFolder = true; break; } }
+  if (!inAppFolder) return { error: "file_not_found" };
+  if (file.getSize() > MAX_FILE_BYTES) return { error: "file_too_big" };
+  const blob = file.getBlob();
+  return { ok: true, name: file.getName(), mime: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) };
 }

@@ -884,6 +884,17 @@
  .ib-links .doc-link { margin: 0; }
  .ib-amt-exp { color: var(--expense); }
  .ib-expense .ib-who { font-size: 18px; }
+
+ /* ===== Remind with signed invoice (v1.25) ===== */
+ .remind-sheet { display: flex; flex-direction: column; gap: 12px; }
+ .rm-title { font-family: var(--f-display); font-weight: 800; font-size: 22px; }
+ .rm-who { font-size: 18px; font-weight: 700; }
+ .rm-status { font-size: 16px; }
+ .rm-actions { display: flex; flex-direction: column; gap: 10px; }
+ .rm-actions button, .rm-cancel { min-height: 54px; border-radius: 12px; font: inherit; font-size: 17px; font-weight: 800; }
+ .rm-primary { background: var(--accent); color: #fff; border: 0; }
+ .rm-secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
+ .rm-cancel { background: transparent; color: var(--text); border: 0; text-decoration: underline; min-height: 44px; }
 </style>
 </head>
 <body>
@@ -1214,7 +1225,7 @@ function updateDots() { document.querySelectorAll("#pinDots .dot").forEach((d, i
 document.addEventListener("keydown", e => { if (pinLocked) return; if (document.getElementById("pin-screen").style.display === "none") return; if (e.key >= "0" && e.key <= "9") pinKey(parseInt(e.key)); else if (e.key === "Backspace") pinDel(); });
 const $ = id => document.getElementById(id);
 // Bump these when you ship. CI checks ORDER_VERSION matches create-order.html.
-const APP_VERSION = "v1.24.0";
+const APP_VERSION = "v1.25.0";
 const ORDER_VERSION = "v1.14.1";
 $("footerVersion").textContent = APP_VERSION;
 const API = "https://script.google.com/macros/s/AKfycbyTeqbHXcfc1aOKpZd3dFzbjQrKcKjhF2UjEDa0jhIp8dz7IEYQY9ZtDVmuEGMY6Qr0/exec";
@@ -2312,7 +2323,50 @@ async function attachSigned(i, event) {
  };
  inp.click();
 }
-function remind(i, event) { event.stopPropagation(); const e = allData[i]; const order = e.customer || "N/A"; const amt = parseFloat(e.amount || 0).toFixed(2); const fd = fmtDate(e.fulfilled) || fmtDate(e.date); const subj = encodeURIComponent(`Payment Reminder — Order ${order}`); let body = `Hi,\n\nThis is a friendly reminder that payment of $${amt} for Order ${order} (fulfilled ${fd}) is now overdue (Net 14).\n\nPlease let us know the status at your earliest convenience.`; if (e.receipt) body += `\n\nOrder: ${e.receipt}`; if (e.signed) body += `\nSigned delivery copy: ${e.signed}`; body += `\n\nThank you!\n— Granola Kid`; window.open(`mailto:?subject=${subj}&body=${encodeURIComponent(body)}`); }
+// Payment reminder. A plain email link can't carry attachments, so Remind opens a small sheet:
+// on iPhone it shares the reminder with the signed invoice attached (pick Mail or Outlook);
+// on a Mac it opens the email in the default mail app (e.g. Outlook) and saves the signed
+// invoice to Downloads to drag in.
+function reminderText(e) {
+ const order = e.customer || "N/A"; const amt = parseFloat(e.amount || 0).toFixed(2); const fd = fmtDate(e.fulfilled) || fmtDate(e.date);
+ const subject = `Payment Reminder — Order ${order}`;
+ let body = `Hi,\n\nThis is a friendly reminder that payment of $${amt} for Order ${order} (delivered ${shortDate(fd)}) is now overdue (Net 14).\n\nPlease let us know the status at your earliest convenience.`;
+ body += e.signed ? `\n\nThe signed delivery copy is attached for your reference.` : "";
+ body += `\n\nThank you!\n— The Granola Kid`;
+ return { subject, body };
+}
+function openMailto(subject, body) { window.location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`; }
+function base64ToFile(data, name, mime) { const bin = atob(data); const bytes = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k); return new File([bytes], name, { type: mime }); }
+function remind(i, event) {
+ if (event) event.stopPropagation(); haptic();
+ const e = allData[i]; if (!e) return;
+ const { subject, body } = reminderText(e);
+ const fileUrl = safeUrl(e.signed) || "";
+ const touch = navigator.maxTouchPoints > 0 && window.matchMedia("(pointer: coarse)").matches;
+ const ov = document.createElement("div"); ov.className = "edit-overlay remind-overlay";
+ ov.onclick = ev => { if (ev.target === ov) ov.remove(); };
+ ov.innerHTML = `<div class="edit-sheet remind-sheet" role="dialog" aria-label="Payment reminder">
+   <div class="rm-title">Payment reminder</div>
+   <div class="rm-who">${esc(e.customer || "Order")} · ${fmtMoney(parseFloat(e.amount || 0))}</div>
+   <div class="rm-status" id="rmStatus">${fileUrl ? "Getting the signed invoice…" : "No signed copy on this order yet, so the email goes without an attachment."}</div>
+   <div class="rm-actions" id="rmActions"></div>
+   <button type="button" class="rm-cancel" onclick="this.closest('.remind-overlay').remove()">Cancel</button></div>`;
+ document.body.appendChild(ov);
+ const actions = ov.querySelector("#rmActions"), status = ov.querySelector("#rmStatus");
+ const addBtn = (label, cls, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = cls; b.textContent = label; b.onclick = fn; actions.appendChild(b); return b; };
+ const plain = () => addBtn(touch ? "✉️ Email without attachment" : "✉️ Open email (no attachment)", "rm-secondary", () => { openMailto(subject, body.replace(/\n\nThe signed delivery copy is attached for your reference\./, "")); ov.remove(); });
+ if (!fileUrl) { plain(); return; }
+ post({ action: "getFile", url: fileUrl }, { timeout: 45000, retries: 0 }).then(res => {
+   if (!ov.isConnected) return;
+   const file = base64ToFile(res.data, res.name || "signed-invoice.pdf", res.mime || "application/pdf");
+   const canShare = !!(navigator.canShare && navigator.canShare({ files: [file] }));
+   status.textContent = `Signed invoice ready (${file.name}).`;
+   const share = () => navigator.share({ files: [file], title: subject, text: `${subject}\n\n${body}` }).then(() => ov.remove()).catch(err => { if (err && err.name !== "AbortError") showToast("Couldn't open the share sheet"); });
+   const outlook = () => { const u = URL.createObjectURL(file); const a = document.createElement("a"); a.href = u; a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); setTimeout(() => openMailto(subject, body), 400); status.textContent = `Saved ${file.name} to Downloads. Drag it into the email.`; showToast("Signed invoice saved to Downloads"); };
+   if (touch && canShare) { addBtn("📤 Send with signed invoice", "rm-primary", share); plain(); }
+   else { addBtn("✉️ Open email + save signed invoice", "rm-primary", outlook); if (canShare) addBtn("📤 Share with signed invoice attached", "rm-secondary", share); plain(); }
+ }).catch(err => { if (!ov.isConnected) return; status.textContent = "Couldn't get the signed invoice. " + friendlyError(err); plain(); });
+}
 function edit(i) { if (swipeHandled) { swipeHandled = false; return; } haptic(); const e = allData[i]; const overlay = document.createElement("div"); overlay.className = "edit-overlay"; overlay.onclick = ev => { if (ev.target === overlay) overlay.remove(); }; let fields; if (e.type === "expense") { fields = `<input id="eDesc" value="${esc(e.description || "")}" placeholder="Description" required><div class="row"><div class="symbol-input"><span class="symbol-prefix">$</span><input id="eAmt" type="number" step="0.01" value="${e.amount || ""}" placeholder="0.00" required inputmode="decimal"></div><select id="eCat" onchange="syncGstDefault('eCat', 'eGst')">${EXPENSE_CATEGORIES.map(c => `<option${(e.category||"").includes(c) ? " selected" : ""}>${c}</option>`).join("")}</select></div><input id="eDate" type="date" value="${esc(fmtDate(e.date))}"><select id="eGst" onchange="$('eGstExactWrap').hidden = this.value !== 'exact'; $('eGstSplitWrap').hidden = this.value !== 'split'; $('eAmt').placeholder = this.value === 'split' ? 'Subtotal before tax' : '0.00'">${[["yes","GST charged (5%)"],["no","No GST"],["exact","Exact amount"],["split","Split taxes (GST / HST / PST)"]].map(([v, l]) => `<option value="${v}"${expenseGstMode(e) === v ? " selected" : ""}>${l}</option>`).join("")}</select><div class="symbol-input" id="eGstExactWrap"${expenseGstMode(e) === "exact" ? "" : " hidden"}><span class="symbol-prefix">$</span><input id="eGstExact" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Claimable GST/HST" value="${expenseGstMode(e) === "exact" ? moneyValue(e.gst).toFixed(2) : ""}"></div><div class="tax-split" id="eGstSplitWrap" hidden><div class="tax-hint">Enter the <b>subtotal before tax</b> in the amount box above.</div><div class="tax-split-row"><label class="field-label" for="eTaxGst">GST <span class="tax-tag yes">claimable</span></label><div class="symbol-input"><span class="symbol-prefix">$</span><input id="eTaxGst" type="number" step="0.01" min="0" placeholder="0.00" inputmode="decimal"></div></div><div class="tax-split-row"><label class="field-label" for="eTaxHst">HST, other provinces <span class="tax-tag yes">claimable</span></label><div class="symbol-input"><span class="symbol-prefix">$</span><input id="eTaxHst" type="number" step="0.01" min="0" placeholder="0.00" inputmode="decimal"></div></div><div class="tax-split-row"><label class="field-label" for="eTaxPst">PST or other tax <span class="tax-tag no">not claimable</span></label><div class="symbol-input"><span class="symbol-prefix">$</span><input id="eTaxPst" type="number" step="0.01" min="0" placeholder="0.00" inputmode="decimal"></div></div></div><select id="ePaid"><option value="no"${e.paid !== "yes" ? " selected" : ""}>Not Paid</option><option value="yes"${e.paid === "yes" ? " selected" : ""}>Paid</option></select>`; } else { fields = `<select id="eSrc"><option${(e.source||"").includes("DTC") && !isGstRefund(e) ? " selected" : ""}>DTC</option><option${(e.source||"").includes("Wholesale") ? " selected" : ""}>Wholesale</option><option${isGstRefund(e) ? " selected" : ""}>GST Refund</option></select><input id="eCust" value="${esc(e.customer || "")}" placeholder="Order or note" required onblur="formatOrderInput('eCust')"><div class="symbol-input"><span class="symbol-prefix">$</span><input id="eAmt" type="number" step="0.01" value="${e.amount || ""}" placeholder="0.00" required inputmode="decimal"></div><input id="eDate" type="date" value="${fmtDate(e.date)}">${String(e.source ?? "").toLowerCase().includes("wholesale") ? `<label style="font-size:12px;color:var(--muted)">Fulfilled Date</label><input id="eFulfilled" type="date" value="${fmtDate(e.fulfilled)}">` : ''}<select id="ePaid"><option value="no"${e.paid !== "yes" ? " selected" : ""}>Not Paid</option><option value="yes"${e.paid === "yes" ? " selected" : ""}>Paid</option></select>`; } overlay.innerHTML = `<div class="edit-sheet"><h3>Edit ${e.type === "income" ? "Income" : "Expense"}</h3><form id="editForm">${fields}<div class="edit-btns"><button type="button" class="cancel" onclick="this.closest('.edit-overlay').remove()">Cancel</button><button type="submit">Save</button></div></form><button type="button" class="edit-delete" id="editDelete">Delete ${e.type === "income" ? "Income" : "Expense"}</button></div>`; document.body.appendChild(overlay); $("editDelete").onclick = () => { overlay.remove(); del(i); }; $("editForm").onsubmit = async ev => { ev.preventDefault(); haptic(); let amount = moneyValue($("eAmt").value); const eg = e.type === "expense" ? readExpenseTax("e") : { gst: 0, exact: false }; if (e.type === "expense") amount = eg.amount; const gst = eg.gst; const body = { action: "edit", type: e.type, row: e.row, match: matchFor(e), date: $("eDate").value, amount, paid: $("ePaid").value }; if (e.type === "expense") { body.gst = gst; if (eg.exact) body.gstExact = gst; body.total = Math.round((amount + gst) * 100) / 100; body.description = $("eDesc").value; body.category = backendCategory($("eCat").value); } else { body.source = backendSource($("eSrc").value); body.customer = normalizeOrderNote($("eCust").value); const ef = document.getElementById("eFulfilled"); if (ef) body.fulfilled = ef.value; } overlay.remove(); try { await post(body); addActivity(`Edited ${body.type}: ${body.type === "income" ? body.customer || "Income" : body.description || "Expense"}`); if (body.paid === "yes" && !showPaid) showToast("Updated. Paid items are hidden in Unpaid view."); else showToast("Updated"); delayedFetchData(900, "Synced with Sheet"); } catch (err) { showToast(friendlyError(err)); } }; }
 document.addEventListener("keydown", e => { if (document.getElementById("pin-screen").style.display !== "none") return; if ($("calcOverlay").classList.contains("open")) { if (e.key >= "0" && e.key <= "9") { e.preventDefault(); calcKey(e.key); } else if (e.key === ".") { e.preventDefault(); calcKey("."); } else if (["+", "-", "*", "/"].includes(e.key)) { e.preventDefault(); calcOp(e.key); } else if (e.key === "Enter" || e.key === "=") { e.preventDefault(); calcEquals(); } else if (e.key === "Backspace") { e.preventDefault(); calcBack(); } else if (e.key === "Escape") closeCalc(); return; } if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA") return; if (document.querySelector(".edit-overlay")) { if (e.key === "Escape") { document.querySelector(".edit-overlay").remove(); } return; } if (e.key === "r" || e.key === "R") { e.preventDefault(); refreshData(); } else if (e.key === "e" || e.key === "E") { e.preventDefault(); $("tExp").checked = true; toggleForm(); $("expDesc").focus(); } else if (e.key === "i" || e.key === "I") { e.preventDefault(); $("tInc").checked = true; toggleForm(); $("incCustomer").focus(); } else if (e.key === "/" || e.key === "f" || e.key === "F") { e.preventDefault(); $("searchBar").focus(); } else if (e.key === "Escape") { closeTools(); $("searchBar").value = ""; renderList(); $("searchBar").blur(); } });
 
