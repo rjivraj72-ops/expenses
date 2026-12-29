@@ -103,6 +103,7 @@ function getIncomeRows() {
     paid: r[4],
     receipt: r[5],
     fulfilled: r[6] || "",
+    terms: parseInt(r[8], 10) > 0 ? parseInt(r[8], 10) : "",
     signed: r[7] || ""
   }));
 }
@@ -376,7 +377,7 @@ function handleChange(p) {
       sheet.getRange(p.row, 8).setValue(link);
       // Delivery day starts the Net 14 clock, unless a shipped date is already set.
       const shipDate = /^\d{4}-\d{2}-\d{2}$/.test(String(p.shipDate || "")) ? p.shipDate : "";
-      if (shipDate && !sheet.getRange(p.row, 7).getValue()) sheet.getRange(p.row, 7).setValue(shipDate);
+      if (shipDate && (p.setShipDate === true || !sheet.getRange(p.row, 7).getValue())) sheet.getRange(p.row, 7).setValue(shipDate);
       return { ok: true, link: link };
     }
     const link = saveReceipt(sheet, p.row, p.type, file);
@@ -391,6 +392,7 @@ function handleChange(p) {
     sheet.getRange(p.row, 4).setValue(moneyValue(p.amount));
     sheet.getRange(p.row, 5).setValue(p.paid);
     if (p.fulfilled !== undefined) sheet.getRange(p.row, 7).setValue(p.fulfilled);
+    if (p.terms !== undefined) setTerms(sheet, p.row, p.terms);
   } else {
     const amount = moneyValue(p.amount);
     const gst = expenseGst(p, amount);
@@ -584,7 +586,7 @@ function readDocument(content) {
 // =====================================================================
 
 const INBOX_SHEET = "Order Inbox";
-const INBOX_HEADERS = ["Received", "Order #", "Customer", "Source", "Amount", "Subtotal", "Shipping", "Taxes", "Paid", "Status", "Email", "Message ID", "Order date", "Notes", "Type", "Category", "GST", "Attachment"];
+const INBOX_HEADERS = ["Received", "Order #", "Customer", "Source", "Amount", "Subtotal", "Shipping", "Taxes", "Paid", "Status", "Email", "Message ID", "Order date", "Notes", "Type", "Category", "GST", "Attachment", "Terms"];
 const ORDER_GMAIL_QUERY_DEFAULT = 'from:(shopify.com OR shopifyemail.com) subject:(order) newer_than:30d';
 const MAX_ORDER_READS_PER_RUN = 10;
 
@@ -605,7 +607,7 @@ function getInboxRows() {
   const sh = SS.getSheetByName(INBOX_SHEET);
   if (!sh || sh.getLastRow() < 2) return [];
   return sh.getRange(2, 1, sh.getLastRow() - 1, INBOX_HEADERS.length).getValues()
-    .map((r, k) => ({ id: k + 2, received: r[0], orderNumber: String(r[1] || ""), customer: String(r[2] || ""), source: String(r[3] || ""), amount: moneyValue(r[4]), subtotal: moneyValue(r[5]), shipping: moneyValue(r[6]), taxes: String(r[7] || ""), paid: String(r[8] || "no"), status: String(r[9] || ""), email: String(r[10] || ""), orderDate: r[12], notes: String(r[13] || ""), type: r[14] === "expense" ? "expense" : "income", category: String(r[15] || ""), gst: moneyValue(r[16]), attachment: String(r[17] || "") }))
+    .map((r, k) => ({ id: k + 2, received: r[0], orderNumber: String(r[1] || ""), customer: String(r[2] || ""), source: String(r[3] || ""), amount: moneyValue(r[4]), subtotal: moneyValue(r[5]), shipping: moneyValue(r[6]), taxes: String(r[7] || ""), paid: String(r[8] || "no"), status: String(r[9] || ""), email: String(r[10] || ""), orderDate: r[12], notes: String(r[13] || ""), type: r[14] === "expense" ? "expense" : "income", category: String(r[15] || ""), gst: moneyValue(r[16]), attachment: String(r[17] || ""), terms: parseInt(r[18], 10) > 0 ? parseInt(r[18], 10) : "" }))
     .filter(r => r.status === "new");
 }
 
@@ -646,7 +648,7 @@ function seenMessageIds() {
 const ORDER_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["is_order", "order_number", "customer_name", "company", "is_wholesale", "order_date", "subtotal", "shipping", "taxes", "total", "payment_status", "notes"],
+  required: ["is_order", "order_number", "customer_name", "company", "is_wholesale", "order_date", "subtotal", "shipping", "taxes", "total", "payment_status", "payment_terms_days", "notes"],
   properties: {
     is_order: { type: "boolean", description: "true only if this email announces a new order placed with The Granola Kid (not a refund, cancellation, payout, marketing or shipping update)" },
     order_number: { type: "string", description: "Order number digits only, e.g. 3203" },
@@ -659,6 +661,7 @@ const ORDER_SCHEMA = {
     taxes: { type: "array", items: { type: "object", additionalProperties: false, required: ["label", "amount"], properties: { label: { type: "string" }, amount: { type: "number" } } } },
     total: { type: "number", description: "Order total including taxes and shipping" },
     payment_status: { type: "string", enum: ["paid", "pending", "unknown"] },
+    payment_terms_days: { type: "integer", description: "Days to pay from the payment terms shown, e.g. 'Net 15' -> 15, 'Net 30' -> 30; 0 if paid by card or no terms are shown" },
     notes: { type: "string", description: "Anything to double-check, or empty string" }
   }
 };
@@ -759,7 +762,8 @@ function checkShopifyEmails(result) {
       // Shopify sends this email the moment the order is submitted, so that day is the order date.
       const orderDate = fmtYmd(m.getDate());
       sh.appendRow([fmtYmd(m.getDate()), num, who, o.is_wholesale ? "Wholesale" : "DTC", roundedMoney(o.total), roundedMoney(o.subtotal), roundedMoney(o.shipping), taxes,
-        o.payment_status === "paid" ? "yes" : "no", "new", messages[k].t.getPermalink(), id, orderDate, String(o.notes || "").slice(0, 200)]);
+        o.payment_status === "paid" ? "yes" : "no", "new", messages[k].t.getPermalink(), id, orderDate, String(o.notes || "").slice(0, 200),
+        "income", "", 0, "", Math.max(0, Math.min(120, parseInt(o.payment_terms_days, 10) || 0)) || ""]);
       sh.getRange(sh.getLastRow(), 2).setNumberFormat("@").setValue(num);
       known[num] = true; seen[id] = true; result.queued++;
     }
@@ -886,6 +890,8 @@ function handleInbox(p) {
   inc.getRange(row, 1, 1, 7).setValues([[orderDate, source, "", moneyValue(r[4]), paid, "", ""]]);
   inc.getRange(row, 3).setNumberFormat("@").setValue(customer);
   if (attachment) inc.getRange(row, 6).setValue(attachment);
+  const terms = parseInt(r[18], 10);
+  if (p.source === "Wholesale" && terms > 0) setTerms(inc, row, terms);
   sh.getRange(p.id, 10).setValue("added");
   sh.getRange(p.id, 4).setValue(p.source === "Wholesale" ? "Wholesale" : "DTC");
   return { ok: true, row: row };
@@ -933,4 +939,12 @@ function getAppFile(url) {
   if (file.getSize() > MAX_FILE_BYTES) return { error: "file_too_big" };
   const blob = file.getBlob();
   return { ok: true, name: file.getName(), mime: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) };
+}
+
+
+// Payment terms per order, in days (Income column I). Empty means the default (Net 14 for wholesale).
+function setTerms(sheet, row, terms) {
+  if (!sheet.getRange(1, 9).getValue()) sheet.getRange(1, 9).setValue("Terms (days)");
+  const n = parseInt(terms, 10);
+  sheet.getRange(row, 9).setValue(n > 0 && n <= 120 ? n : "");
 }
