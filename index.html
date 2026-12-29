@@ -1230,7 +1230,7 @@ function updateDots() { document.querySelectorAll("#pinDots .dot").forEach((d, i
 document.addEventListener("keydown", e => { if (pinLocked) return; if (document.getElementById("pin-screen").style.display === "none") return; if (e.key >= "0" && e.key <= "9") pinKey(parseInt(e.key)); else if (e.key === "Backspace") pinDel(); });
 const $ = id => document.getElementById(id);
 // Bump these when you ship. CI checks ORDER_VERSION matches create-order.html.
-const APP_VERSION = "v1.26.1";
+const APP_VERSION = "v1.27.0";
 const ORDER_VERSION = "v1.14.1";
 $("footerVersion").textContent = APP_VERSION;
 const API = "https://script.google.com/macros/s/AKfycbyTeqbHXcfc1aOKpZd3dFzbjQrKcKjhF2UjEDa0jhIp8dz7IEYQY9ZtDVmuEGMY6Qr0/exec";
@@ -1712,7 +1712,7 @@ function renderList() {
        dueDate = addDaysLocal(fmtDate(e.date), 7);
      } else if (e.type === "income" && String(e.source ?? "").toLowerCase().includes("wholesale")) {
        const fd = fmtDate(e.fulfilled) || fmtDate(e.date);
-       if (fd) dueDate = addDaysLocal(fd, 14);
+       if (fd) dueDate = addDaysLocal(fd, termsOf(e));
      }
      if (dueDate) {
        const diff = dayDiffLocal(dueDate);
@@ -1724,8 +1724,8 @@ function renderList() {
    const receiptUrl = safeUrl(e.receipt);
    const isWholesale = e.type === "income" && String(e.source ?? "").toLowerCase().includes("wholesale");
    const signedUrl = isWholesale ? safeUrl(e.signed) : "";
-   const signBtn = isWholesale && signedSupported ? `<button class="sign-btn${signedUrl ? " done" : ""}" onclick="attachSigned(${i}, event)" title="${signedUrl ? "Replace the signed invoice" : "Attach the signed invoice"}">${signedUrl ? "✓ Signed" : "Signed"}</button>` : "";
-   const docLinks = isWholesale && (receiptUrl || signedUrl) ? `<div class="doc-links">${receiptUrl ? `<a class="doc-link" href="${esc(receiptUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📄 Order</a>` : ""}${signedUrl ? `<a class="doc-link signed" href="${esc(signedUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">✍️ Signed invoice</a>` : ""}</div>` : "";
+   const signBtn = isWholesale && signedSupported ? `<button class="sign-btn${signedUrl ? " done" : ""}" onclick="attachSigned(${i}, event)" title="${signedUrl ? "Replace the signed invoice or delivery proof" : "Attach the signed invoice, or Shopify's Delivered screenshot for couriered orders"}">${signedUrl ? "✓ Delivered" : "Signed / Delivered"}</button>` : "";
+   const docLinks = isWholesale && (receiptUrl || signedUrl) ? `<div class="doc-links">${receiptUrl ? `<a class="doc-link" href="${esc(receiptUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📄 Order</a>` : ""}${signedUrl ? `<a class="doc-link signed" href="${esc(signedUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">✍️ Signed / Delivered</a>` : ""}</div>` : "";
    const statusBadge = dueLabel ? `<span class="due-badge ${dueClass}">${dueLabel}</span>` : "";
    const remindBtn = dueClass === "overdue" && e.type === "income" ? `<button onclick="remind(${i}, event)" title="Send payment reminder email" style="background:var(--expense) !important;color:#fff !important;font-size:11px !important;padding:3px 8px !important;border-radius:6px !important">Remind</button>` : "";
 
@@ -1834,7 +1834,7 @@ function buildDataChecks() {
  if (signedSupported) {
    const since = addDaysLocal(localDateStr(new Date()), -90);
    const missing = allData.filter(e => e.type === "income" && String(e.source ?? "").toLowerCase().includes("wholesale") && fmtDate(e.fulfilled) && fmtDate(e.fulfilled) >= since && !e.signed);
-   if (missing.length) checks.push({ level: "warn", text: `${missing.length} shipped wholesale order${missing.length > 1 ? "s have" : " has"} no signed invoice: ${missing.slice(0, 3).map(e => e.customer || shortDate(e.date)).join(", ")}${missing.length > 3 ? "…" : ""}. Tap Signed on the order to attach it.` });
+   if (missing.length) checks.push({ level: "warn", text: `${missing.length} shipped wholesale order${missing.length > 1 ? "s have" : " has"} no signed copy or delivery proof: ${missing.slice(0, 3).map(e => e.customer || shortDate(e.date)).join(", ")}${missing.length > 3 ? "…" : ""}. Tap Signed / Delivered on the order to attach it (or Shopify's Delivered screenshot for couriered orders).` });
  }
  return checks;
 }
@@ -1877,7 +1877,7 @@ function renderAr() {
    const when = !x.due ? `<span class="ar-days">No set terms</span>` : x.late > 0 ? `<span class="ar-days late">${x.late} day${x.late > 1 ? "s" : ""} late</span>` : x.late === 0 ? `<span class="ar-days soon">Due today</span>` : `<span class="ar-days">Due ${esc(shortDate(x.due))}</span>`;
    const shipped = wholesale ? (fmtDate(e.fulfilled) ? `Shipped ${esc(shortDate(e.fulfilled))}` : "Not shipped yet") : esc(String(e.source || "").replace(/^\W+/, ""));
    const order = safeUrl(e.receipt), signed = safeUrl(e.signed);
-   const links = `${order ? `<a class="doc-link" href="${esc(order)}" target="_blank" rel="noopener">📄 Order</a>` : ""}${signed ? `<a class="doc-link signed" href="${esc(signed)}" target="_blank" rel="noopener">✍️ Signed</a>` : (wholesale && fmtDate(e.fulfilled) ? `<span class="ar-nosig">No signed copy</span>` : "")}`;
+   const links = `${order ? `<a class="doc-link" href="${esc(order)}" target="_blank" rel="noopener">📄 Order</a>` : ""}${signed ? `<a class="doc-link signed" href="${esc(signed)}" target="_blank" rel="noopener">✍️ Signed / Delivered</a>` : (wholesale && fmtDate(e.fulfilled) ? `<span class="ar-nosig">No signed copy or delivery proof</span>` : "")}`;
    return `<div class="ar-row ar-${x.bucket}"><div class="ar-top"><span class="ar-who">${esc(e.customer || e.source || "Sale")}</span><span class="ar-amt">${fmtMoney(x.amt)}</span></div>
      <div class="ar-meta">${esc(shortDate(e.date))} · ${shipped} · ${when}</div>
      <div class="ar-actions">${links}${x.late > 0 && wholesale ? `<button type="button" class="ar-remind" onclick="remind(${x.idx}, event)">Remind</button>` : ""}</div></div>`;
@@ -1977,7 +1977,7 @@ function safeUrl(url) { if (!url) return ""; try { const u = new URL(url); retur
 // Due date for an unpaid entry: wholesale = shipped (or order) date + 14 days; Co-Packing = invoice + 7 days.
 function dueDateFor(e) {
  if (e.type === "expense" && String(e.category ?? "").includes("Co-Packing")) return addDaysLocal(fmtDate(e.date), 7);
- if (e.type === "income" && isWholesaleEntry(e)) { const fd = fmtDate(e.fulfilled) || fmtDate(e.date); return fd ? addDaysLocal(fd, 14) : ""; }
+ if (e.type === "income" && isWholesaleEntry(e)) { const fd = fmtDate(e.fulfilled) || fmtDate(e.date); return fd ? addDaysLocal(fd, termsOf(e)) : ""; }
  return "";
 }
 function isWholesaleEntry(e) { return e.type === "income" && String(e.source ?? "").toLowerCase().includes("wholesale"); }
@@ -2122,8 +2122,8 @@ function renderInvoiceReview(inv) {
    box.innerHTML = `<div class="ir-match-title">This order is already in the app</div>
      <div class="ir-match-who">🏢 ${esc(m.customer || "Wholesale order")}</div>
      <div class="ir-match-meta">${esc(shortDate(m.date))} · ${fmtMoney(parseFloat(m.amount || 0))}${fmtDate(m.fulfilled) ? ` · Shipped ${esc(shortDate(m.fulfilled))}` : " · Not shipped yet"}${m.signed ? " · <b>already has a signed copy</b>" : ""}</div>
-     <div class="ir-match-q">Is this the signed delivery copy?</div>
-     <button type="button" class="ir-match-yes" onclick="attachScanAsSigned(${match.idx})">✍️ ${m.signed ? "Replace signed copy" : "Attach as signed copy"}</button>
+     <div class="ir-match-q">Is this the signed copy or delivery proof?</div>
+     <button type="button" class="ir-match-yes" onclick="attachScanAsSigned(${match.idx})">✍️ ${m.signed ? "Replace proof of delivery" : "Attach as signed / delivered"}</button>
      <button type="button" class="ir-match-no" onclick="keepAsNewEntry()">No, add as a new order</button>`;
    el.prepend(box);
  }
@@ -2175,7 +2175,7 @@ function renderInbox() {
    const note = o.notes ? `<div class="ib-note">⚠️ ${esc(o.notes)}</div>` : "";
    return `<div class="ib-row" data-k="${k}">
      <div class="ib-top"><span class="ib-who">${src === "Wholesale" ? "🏢" : "🛍️"} ${esc(o.customer)} #${esc(o.orderNumber)}</span><span class="ib-amt">${fmtMoney(o.amount)}</span></div>
-     <div class="ib-meta">Order · ${esc(shortDate(o.orderDate || o.received))} · ${o.paid === "yes" ? "Paid" : "Payment pending"}</div>${taxes}${note}
+     <div class="ib-meta">Order · ${esc(shortDate(o.orderDate || o.received))} · ${o.paid === "yes" ? "Paid" : "Payment pending"}${o.terms ? ` · Net ${o.terms}` : ""}</div>${taxes}${note}
      <div class="ib-links">${att ? `<a class="doc-link" href="${esc(att)}" target="_blank" rel="noopener">📄 Order</a>` : ""}${o.email ? `<a class="doc-link" href="${esc(safeUrl(o.email))}" target="_blank" rel="noopener">✉️ Email</a>` : ""}</div>
      <div class="ib-src" role="group" aria-label="Type of sale"><button type="button" class="${src === "Wholesale" ? "on" : ""}" onclick="setInboxSource(${k}, 'Wholesale')">Wholesale</button><button type="button" class="${src === "DTC" ? "on" : ""}" onclick="setInboxSource(${k}, 'DTC')">DTC</button></div>
      <div class="ib-actions"><button type="button" class="ib-add" onclick="inboxAct(${k}, 'inboxAdd')">Add</button><button type="button" class="ib-skip" onclick="inboxAct(${k}, 'inboxSkip')">Skip</button></div>
@@ -2236,7 +2236,8 @@ async function inboxAddAll() {
  showToast(`✓ Added ${orders} item${orders === 1 ? "" : "s"}${lines < orders ? ` as ${lines} line${lines === 1 ? "" : "s"}` : ""}${failed ? ` · ${failed} couldn't be added` : ""}`);
  delayedFetchData(600, "Synced with Sheet");
 }
-const INCOME_TEXT = ["source", "customer", "paid", "receipt", "fulfilled", "signed"];
+const INCOME_TEXT = ["source", "customer", "paid", "receipt", "fulfilled", "signed", "terms"];
+const termsOf = e => { const n = parseInt(e.terms, 10); return n > 0 ? n : 14; };
 const EXPENSE_TEXT = ["description", "category", "paid", "receipt"];
 function asText(row, fields) { fields.forEach(f => { const v = row[f]; row[f] = v === null || v === undefined ? "" : String(v); }); return row; }
 // Big numbers stay big; a long one (e.g. $14,281.83 in a narrow tile) shrinks just enough to fit.
@@ -2319,20 +2320,37 @@ async function markPaid(i, event) { if (event && event.stopPropagation) event.st
 async function cam(i, event) { event.stopPropagation(); const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.onchange = async () => { const file = inp.files[0]; if (!file) return; if (file.size > 5 * 1024 * 1024) { showToast("Image too large (max 5MB)"); return; } const reader = new FileReader(); reader.onload = async () => { const base64 = reader.result.split(",")[1]; const e = allData[i]; try { await post({ action: "receipt", type: e.type, row: e.row, match: matchFor(e), data: base64, mime: file.type, filename: `receipt_${fmtDate(e.date)}_${Date.now()}.${file.type.split("/")[1]}` }, { timeout: 30000 }); showToast("✓ Receipt uploaded"); delayedFetchData(); } catch (err) { showToast(friendlyError(err)); } }; reader.readAsDataURL(file); }; inp.click(); }
 async function attachSigned(i, event) {
  event.stopPropagation(); haptic();
+ const e = allData[i]; if (!e) return;
  const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*,application/pdf";
- inp.onchange = async () => {
+ inp.onchange = () => {
    const file = inp.files[0]; if (!file) return;
-   const e = allData[i];
-   try {
-     showToast("Uploading signed invoice…");
-     const prepared = await prepareInvoiceFile(file);
-     const ext = prepared.mime === "application/pdf" ? "pdf" : "jpg";
-     const who = String(e.customer || "order").replace(/[^\w-]+/g, "_").slice(0, 30);
-     const shipDate = fmtDate(e.fulfilled) ? "" : localDateStr(new Date());
-     await post({ action: "receipt", slot: "signed", type: "income", row: e.row, match: matchFor(e), data: prepared.data, mime: prepared.mime, filename: `signed_${fmtDate(e.date)}_${who}.${ext}`, shipDate }, { timeout: 45000 });
-     showToast(shipDate ? `✓ Signed invoice saved · Shipped ${shortDate(shipDate)}` : "✓ Signed invoice saved");
-     delayedFetchData();
-   } catch (err) { showToast(friendlyError(err)); }
+   // Ask when it was delivered: hand-delivered = the day it was signed; couriered = the "Delivered" date in Shopify.
+   const ov = document.createElement("div"); ov.className = "edit-overlay remind-overlay"; ov.onclick = ev => { if (ev.target === ov) ov.remove(); };
+   const today = localDateStr(new Date());
+   ov.innerHTML = `<div class="edit-sheet remind-sheet" role="dialog" aria-label="Proof of delivery">
+     <div class="rm-title">Signed / Delivered</div>
+     <div class="rm-who">${esc(e.customer || "Wholesale order")}</div>
+     <div class="rm-status">Attaching <b>${esc(file.name)}</b>. When was it delivered? For couriered orders, use the Delivered date in Shopify.</div>
+     <label class="field-label" for="dlvDate">Delivered on</label>
+     <input id="dlvDate" type="date" value="${esc(fmtDate(e.fulfilled) || today)}" max="${today}">
+     <div class="rm-status">Payment is due <b>Net ${termsOf(e)}</b> from this date.</div>
+     <div class="rm-actions"><button type="button" class="rm-primary" id="dlvSave">Save proof of delivery</button></div>
+     <button type="button" class="rm-cancel" onclick="this.closest('.remind-overlay').remove()">Cancel</button></div>`;
+   document.body.appendChild(ov);
+   ov.querySelector("#dlvSave").onclick = async () => {
+     const when = ov.querySelector("#dlvDate").value || today;
+     ov.querySelector("#dlvSave").disabled = true;
+     try {
+       showToast("Uploading…");
+       const prepared = await prepareInvoiceFile(file);
+       const ext = prepared.mime === "application/pdf" ? "pdf" : "jpg";
+       const who = String(e.customer || "order").replace(/[^\w-]+/g, "_").slice(0, 30);
+       await post({ action: "receipt", slot: "signed", type: "income", row: e.row, match: matchFor(e), data: prepared.data, mime: prepared.mime, filename: `delivered_${when}_${who}.${ext}`, shipDate: when, setShipDate: true }, { timeout: 45000 });
+       ov.remove();
+       showToast(`✓ Proof of delivery saved · Delivered ${shortDate(when)}`);
+       delayedFetchData();
+     } catch (err) { ov.querySelector("#dlvSave").disabled = false; showToast(friendlyError(err)); }
+   };
  };
  inp.click();
 }
@@ -2343,8 +2361,8 @@ async function attachSigned(i, event) {
 function reminderText(e) {
  const order = e.customer || "N/A"; const amt = parseFloat(e.amount || 0).toFixed(2); const fd = fmtDate(e.fulfilled) || fmtDate(e.date);
  const subject = `Payment Reminder — Order ${order}`;
- let body = `Hi,\n\nThis is a friendly reminder that payment of $${amt} for Order ${order} (delivered ${shortDate(fd)}) is now overdue (Net 14).\n\nPlease let us know the status at your earliest convenience.`;
- body += (e.signed || e.receipt) ? `\n\nA copy of the ${e.signed ? "signed delivery invoice" : "order"} is attached for your reference.` : "";
+ let body = `Hi,\n\nThis is a friendly reminder that payment of $${amt} for Order ${order} (delivered ${shortDate(fd)}) is now overdue (Net ${termsOf(e)}).\n\nPlease let us know the status at your earliest convenience.`;
+ body += (e.signed || e.receipt) ? `\n\nA copy of the ${e.signed ? "signed delivery invoice / proof of delivery" : "order"} is attached for your reference.` : "";
  body += `\n\nThank you!\n— The Granola Kid`;
  return { subject, body };
 }
@@ -2356,7 +2374,7 @@ function remind(i, event) {
  const { subject, body } = reminderText(e);
  // Older orders keep their signed copy as the order attachment (before the separate Signed slot existed).
  const fileUrl = safeUrl(e.signed) || safeUrl(e.receipt) || "";
- const what = safeUrl(e.signed) ? "signed invoice" : "order copy";
+ const what = safeUrl(e.signed) ? "proof of delivery" : "order copy";
  const touch = navigator.maxTouchPoints > 0 && window.matchMedia("(pointer: coarse)").matches;
  const ov = document.createElement("div"); ov.className = "edit-overlay remind-overlay";
  ov.onclick = ev => { if (ev.target === ov) ov.remove(); };
@@ -2374,17 +2392,17 @@ function remind(i, event) {
  post({ action: "getFile", url: fileUrl }, { timeout: 45000, retries: 0 }).then(res => {
    if (!ov.isConnected) return;
    const ext = String(res.mime || "").includes("pdf") ? "pdf" : String(res.mime || "").includes("png") ? "png" : "jpg";
-   const niceName = `${what === "signed invoice" ? "Signed invoice" : "Order"} - ${String(e.customer || "order").replace(/[\\/:*?"<>|]+/g, "").slice(0, 60)}.${ext}`;
+   const niceName = `${what === "proof of delivery" ? "Proof of delivery" : "Order"} - ${String(e.customer || "order").replace(/[\\/:*?"<>|]+/g, "").slice(0, 60)}.${ext}`;
    const file = base64ToFile(res.data, niceName, res.mime || "application/pdf");
    const canShare = !!(navigator.canShare && navigator.canShare({ files: [file] }));
-   status.textContent = `${what === "signed invoice" ? "Signed invoice" : "Order copy"} ready: ${file.name}`;
+   status.textContent = `${what === "proof of delivery" ? "Proof of delivery" : "Order copy"} ready: ${file.name}`;
    const share = () => navigator.share({ files: [file], title: subject, text: `${subject}\n\n${body}` }).then(() => ov.remove()).catch(err => { if (err && err.name !== "AbortError") showToast("Couldn't open the share sheet"); });
    const outlook = () => { const u = URL.createObjectURL(file); const a = document.createElement("a"); a.href = u; a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); setTimeout(() => openMailto(subject, body), 400); status.textContent = `Saved “${file.name}” to Downloads. Drag it from Downloads into the email.`; showToast(`${file.name} saved to Downloads`); };
    if (touch && canShare) { addBtn(`📤 Send with ${what}`, "rm-primary", share); plain(); }
    else { if (canShare) addBtn(`📤 Share with ${what} attached`, "rm-primary", share); addBtn(`✉️ Open email + save ${what}`, canShare ? "rm-secondary" : "rm-primary", outlook); plain(); }
  }).catch(err => { if (!ov.isConnected) return; status.textContent = `Couldn't get the ${what}` + (String(err && err.message || err).includes("file_not_found") ? " (it was saved outside the app's Drive folder)." : ". " + friendlyError(err)); plain(); });
 }
-function edit(i) { if (swipeHandled) { swipeHandled = false; return; } haptic(); const e = allData[i]; const overlay = document.createElement("div"); overlay.className = "edit-overlay"; overlay.onclick = ev => { if (ev.target === overlay) overlay.remove(); }; let fields; if (e.type === "expense") { fields = `<input id="eDesc" value="${esc(e.description || "")}" placeholder="Description" required><div class="row"><div class="symbol-input"><span class="symbol-prefix">$</span><input id="eAmt" type="number" step="0.01" value="${e.amount || ""}" placeholder="0.00" required inputmode="decimal"></div><select id="eCat" onchange="syncGstDefault('eCat', 'eGst')">${EXPENSE_CATEGORIES.map(c => `<option${(e.category||"").includes(c) ? " selected" : ""}>${c}</option>`).join("")}</select></div><input id="eDate" type="date" value="${esc(fmtDate(e.date))}"><select id="eGst" onchange="$('eGstExactWrap').hidden = this.value !== 'exact'; $('eGstSplitWrap').hidden = this.value !== 'split'; $('eAmt').placeholder = this.value === 'split' ? 'Subtotal before tax' : '0.00'">${[["yes","GST charged (5%)"],["no","No GST"],["exact","Exact amount"],["split","Split taxes (GST / HST / PST)"]].map(([v, l]) => `<option value="${v}"${expenseGstMode(e) === v ? " selected" : ""}>${l}</option>`).join("")}</select><div class="symbol-input" id="eGstExactWrap"${expenseGstMode(e) === "exact" ? "" : " hidden"}><span class="symbol-prefix">$</span><input id="eGstExact" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Claimable GST/HST" value="${expenseGstMode(e) === "exact" ? moneyValue(e.gst).toFixed(2) : ""}"></div><div class="tax-split" id="eGstSplitWrap" hidden><div class="tax-hint">Enter the <b>subtotal before tax</b> in the amount box above.</div><div class="tax-split-row"><label class="field-label" for="eTaxGst">GST <span class="tax-tag yes">claimable</span></label><div class="symbol-input"><span class="symbol-prefix">$</span><input id="eTaxGst" type="number" step="0.01" min="0" placeholder="0.00" inputmode="decimal"></div></div><div class="tax-split-row"><label class="field-label" for="eTaxHst">HST, other provinces <span class="tax-tag yes">claimable</span></label><div class="symbol-input"><span class="symbol-prefix">$</span><input id="eTaxHst" type="number" step="0.01" min="0" placeholder="0.00" inputmode="decimal"></div></div><div class="tax-split-row"><label class="field-label" for="eTaxPst">PST or other tax <span class="tax-tag no">not claimable</span></label><div class="symbol-input"><span class="symbol-prefix">$</span><input id="eTaxPst" type="number" step="0.01" min="0" placeholder="0.00" inputmode="decimal"></div></div></div><select id="ePaid"><option value="no"${e.paid !== "yes" ? " selected" : ""}>Not Paid</option><option value="yes"${e.paid === "yes" ? " selected" : ""}>Paid</option></select>`; } else { fields = `<select id="eSrc"><option${(e.source||"").includes("DTC") && !isGstRefund(e) ? " selected" : ""}>DTC</option><option${(e.source||"").includes("Wholesale") ? " selected" : ""}>Wholesale</option><option${isGstRefund(e) ? " selected" : ""}>GST Refund</option></select><input id="eCust" value="${esc(e.customer || "")}" placeholder="Order or note" required onblur="formatOrderInput('eCust')"><div class="symbol-input"><span class="symbol-prefix">$</span><input id="eAmt" type="number" step="0.01" value="${e.amount || ""}" placeholder="0.00" required inputmode="decimal"></div><input id="eDate" type="date" value="${fmtDate(e.date)}">${String(e.source ?? "").toLowerCase().includes("wholesale") ? `<label style="font-size:12px;color:var(--muted)">Fulfilled Date</label><input id="eFulfilled" type="date" value="${fmtDate(e.fulfilled)}">` : ''}<select id="ePaid"><option value="no"${e.paid !== "yes" ? " selected" : ""}>Not Paid</option><option value="yes"${e.paid === "yes" ? " selected" : ""}>Paid</option></select>`; } overlay.innerHTML = `<div class="edit-sheet"><h3>Edit ${e.type === "income" ? "Income" : "Expense"}</h3><form id="editForm">${fields}<div class="edit-btns"><button type="button" class="cancel" onclick="this.closest('.edit-overlay').remove()">Cancel</button><button type="submit">Save</button></div></form><button type="button" class="edit-delete" id="editDelete">Delete ${e.type === "income" ? "Income" : "Expense"}</button></div>`; document.body.appendChild(overlay); $("editDelete").onclick = () => { overlay.remove(); del(i); }; $("editForm").onsubmit = async ev => { ev.preventDefault(); haptic(); let amount = moneyValue($("eAmt").value); const eg = e.type === "expense" ? readExpenseTax("e") : { gst: 0, exact: false }; if (e.type === "expense") amount = eg.amount; const gst = eg.gst; const body = { action: "edit", type: e.type, row: e.row, match: matchFor(e), date: $("eDate").value, amount, paid: $("ePaid").value }; if (e.type === "expense") { body.gst = gst; if (eg.exact) body.gstExact = gst; body.total = Math.round((amount + gst) * 100) / 100; body.description = $("eDesc").value; body.category = backendCategory($("eCat").value); } else { body.source = backendSource($("eSrc").value); body.customer = normalizeOrderNote($("eCust").value); const ef = document.getElementById("eFulfilled"); if (ef) body.fulfilled = ef.value; } overlay.remove(); try { await post(body); addActivity(`Edited ${body.type}: ${body.type === "income" ? body.customer || "Income" : body.description || "Expense"}`); if (body.paid === "yes" && !showPaid) showToast("Updated. Paid items are hidden in Unpaid view."); else showToast("Updated"); delayedFetchData(900, "Synced with Sheet"); } catch (err) { showToast(friendlyError(err)); } }; }
+function edit(i) { if (swipeHandled) { swipeHandled = false; return; } haptic(); const e = allData[i]; const overlay = document.createElement("div"); overlay.className = "edit-overlay"; overlay.onclick = ev => { if (ev.target === overlay) overlay.remove(); }; let fields; if (e.type === "expense") { fields = `<input id="eDesc" value="${esc(e.description || "")}" placeholder="Description" required><div class="row"><div class="symbol-input"><span class="symbol-prefix">$</span><input id="eAmt" type="number" step="0.01" value="${e.amount || ""}" placeholder="0.00" required inputmode="decimal"></div><select id="eCat" onchange="syncGstDefault('eCat', 'eGst')">${EXPENSE_CATEGORIES.map(c => `<option${(e.category||"").includes(c) ? " selected" : ""}>${c}</option>`).join("")}</select></div><input id="eDate" type="date" value="${esc(fmtDate(e.date))}"><select id="eGst" onchange="$('eGstExactWrap').hidden = this.value !== 'exact'; $('eGstSplitWrap').hidden = this.value !== 'split'; $('eAmt').placeholder = this.value === 'split' ? 'Subtotal before tax' : '0.00'">${[["yes","GST charged (5%)"],["no","No GST"],["exact","Exact amount"],["split","Split taxes (GST / HST / PST)"]].map(([v, l]) => `<option value="${v}"${expenseGstMode(e) === v ? " selected" : ""}>${l}</option>`).join("")}</select><div class="symbol-input" id="eGstExactWrap"${expenseGstMode(e) === "exact" ? "" : " hidden"}><span class="symbol-prefix">$</span><input id="eGstExact" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Claimable GST/HST" value="${expenseGstMode(e) === "exact" ? moneyValue(e.gst).toFixed(2) : ""}"></div><div class="tax-split" id="eGstSplitWrap" hidden><div class="tax-hint">Enter the <b>subtotal before tax</b> in the amount box above.</div><div class="tax-split-row"><label class="field-label" for="eTaxGst">GST <span class="tax-tag yes">claimable</span></label><div class="symbol-input"><span class="symbol-prefix">$</span><input id="eTaxGst" type="number" step="0.01" min="0" placeholder="0.00" inputmode="decimal"></div></div><div class="tax-split-row"><label class="field-label" for="eTaxHst">HST, other provinces <span class="tax-tag yes">claimable</span></label><div class="symbol-input"><span class="symbol-prefix">$</span><input id="eTaxHst" type="number" step="0.01" min="0" placeholder="0.00" inputmode="decimal"></div></div><div class="tax-split-row"><label class="field-label" for="eTaxPst">PST or other tax <span class="tax-tag no">not claimable</span></label><div class="symbol-input"><span class="symbol-prefix">$</span><input id="eTaxPst" type="number" step="0.01" min="0" placeholder="0.00" inputmode="decimal"></div></div></div><select id="ePaid"><option value="no"${e.paid !== "yes" ? " selected" : ""}>Not Paid</option><option value="yes"${e.paid === "yes" ? " selected" : ""}>Paid</option></select>`; } else { fields = `<select id="eSrc"><option${(e.source||"").includes("DTC") && !isGstRefund(e) ? " selected" : ""}>DTC</option><option${(e.source||"").includes("Wholesale") ? " selected" : ""}>Wholesale</option><option${isGstRefund(e) ? " selected" : ""}>GST Refund</option></select><input id="eCust" value="${esc(e.customer || "")}" placeholder="Order or note" required onblur="formatOrderInput('eCust')"><div class="symbol-input"><span class="symbol-prefix">$</span><input id="eAmt" type="number" step="0.01" value="${e.amount || ""}" placeholder="0.00" required inputmode="decimal"></div><input id="eDate" type="date" value="${fmtDate(e.date)}">${String(e.source ?? "").toLowerCase().includes("wholesale") ? `<label style="font-size:12px;color:var(--muted)">Delivered Date</label><input id="eFulfilled" type="date" value="${fmtDate(e.fulfilled)}"><label style="font-size:12px;color:var(--muted)">Payment terms</label><select id="eTerms">${[7, 10, 14, 15, 30, 45, 60].map(n => `<option value="${n}"${termsOf(e) === n ? " selected" : ""}>Net ${n}</option>`).join("")}</select>` : ''}<select id="ePaid"><option value="no"${e.paid !== "yes" ? " selected" : ""}>Not Paid</option><option value="yes"${e.paid === "yes" ? " selected" : ""}>Paid</option></select>`; } overlay.innerHTML = `<div class="edit-sheet"><h3>Edit ${e.type === "income" ? "Income" : "Expense"}</h3><form id="editForm">${fields}<div class="edit-btns"><button type="button" class="cancel" onclick="this.closest('.edit-overlay').remove()">Cancel</button><button type="submit">Save</button></div></form><button type="button" class="edit-delete" id="editDelete">Delete ${e.type === "income" ? "Income" : "Expense"}</button></div>`; document.body.appendChild(overlay); $("editDelete").onclick = () => { overlay.remove(); del(i); }; $("editForm").onsubmit = async ev => { ev.preventDefault(); haptic(); let amount = moneyValue($("eAmt").value); const eg = e.type === "expense" ? readExpenseTax("e") : { gst: 0, exact: false }; if (e.type === "expense") amount = eg.amount; const gst = eg.gst; const body = { action: "edit", type: e.type, row: e.row, match: matchFor(e), date: $("eDate").value, amount, paid: $("ePaid").value }; if (e.type === "expense") { body.gst = gst; if (eg.exact) body.gstExact = gst; body.total = Math.round((amount + gst) * 100) / 100; body.description = $("eDesc").value; body.category = backendCategory($("eCat").value); } else { body.source = backendSource($("eSrc").value); body.customer = normalizeOrderNote($("eCust").value); const ef = document.getElementById("eFulfilled"); if (ef) body.fulfilled = ef.value; const et = document.getElementById("eTerms"); if (et) body.terms = parseInt(et.value, 10); } overlay.remove(); try { await post(body); addActivity(`Edited ${body.type}: ${body.type === "income" ? body.customer || "Income" : body.description || "Expense"}`); if (body.paid === "yes" && !showPaid) showToast("Updated. Paid items are hidden in Unpaid view."); else showToast("Updated"); delayedFetchData(900, "Synced with Sheet"); } catch (err) { showToast(friendlyError(err)); } }; }
 document.addEventListener("keydown", e => { if (document.getElementById("pin-screen").style.display !== "none") return; if ($("calcOverlay").classList.contains("open")) { if (e.key >= "0" && e.key <= "9") { e.preventDefault(); calcKey(e.key); } else if (e.key === ".") { e.preventDefault(); calcKey("."); } else if (["+", "-", "*", "/"].includes(e.key)) { e.preventDefault(); calcOp(e.key); } else if (e.key === "Enter" || e.key === "=") { e.preventDefault(); calcEquals(); } else if (e.key === "Backspace") { e.preventDefault(); calcBack(); } else if (e.key === "Escape") closeCalc(); return; } if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA") return; if (document.querySelector(".edit-overlay")) { if (e.key === "Escape") { document.querySelector(".edit-overlay").remove(); } return; } if (e.key === "r" || e.key === "R") { e.preventDefault(); refreshData(); } else if (e.key === "e" || e.key === "E") { e.preventDefault(); $("tExp").checked = true; toggleForm(); $("expDesc").focus(); } else if (e.key === "i" || e.key === "I") { e.preventDefault(); $("tInc").checked = true; toggleForm(); $("incCustomer").focus(); } else if (e.key === "/" || e.key === "f" || e.key === "F") { e.preventDefault(); $("searchBar").focus(); } else if (e.key === "Escape") { closeTools(); $("searchBar").value = ""; renderList(); $("searchBar").blur(); } });
 
 // ---------- "New version" check ----------
