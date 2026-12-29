@@ -205,7 +205,7 @@ function buildPayload() {
     cashBalance: summary.cashBalance,
     summary: summary,
     orderInbox: getInboxRows(),
-    features: ["signed", "unpay", "inbox"]
+    features: ["signed", "unpay", "inbox", "readDate"]
   };
 }
 
@@ -266,6 +266,17 @@ function doPost(e) {
   if (p.action === "parseInvoice") {
     try {
       return jsonOutput(parseInvoice(p));
+    } catch (err) {
+      console.error(err);
+      return jsonOutput({ error: "invoice_reader_failed: " + (err && err.message ? err.message : err) });
+    }
+  }
+
+  // Proof of delivery: read the delivered date off a Shopify screenshot or signed invoice.
+  // Read-only, so it doesn't wait for the write lock.
+  if (p.action === "readDeliveryDate") {
+    try {
+      return jsonOutput(readDeliveryDate(p));
     } catch (err) {
       console.error(err);
       return jsonOutput({ error: "invoice_reader_failed: " + (err && err.message ? err.message : err) });
@@ -570,6 +581,80 @@ function readDocument(content) {
   return { ok: true, invoice: summariseInvoice(inv), model: model };
 }
 
+
+// ---------- Delivered date from proof of delivery ----------
+// The app sends the picture when "Signed / Delivered" is tapped; the date read here only
+// fills in the "Delivered on" box. Nothing is saved until the person taps Save.
+const DELIVERY_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["found", "delivered_date", "evidence"],
+  properties: {
+    found: { type: "boolean", description: "true only if a delivery date is visible" },
+    delivered_date: { type: "string", description: "The delivered date as YYYY-MM-DD, or empty string" },
+    evidence: { type: "string", description: "Short words showing where the date came from, e.g. 'Delivered Dec 27 (Canada Post tracking)', max 80 characters" }
+  }
+};
+
+const DELIVERY_SYSTEM = "You read proof-of-delivery pictures for The Granola Kid, a granola business in North Vancouver, BC. " +
+  "A picture is either a Shopify order screenshot with courier tracking, or a delivery invoice a store signed. " +
+  "Find the date the order was delivered. On a Shopify screenshot use the date next to 'Delivered' (or 'Delivered on'); never the order date, 'Fulfilled', 'Shipped', 'In transit' or 'Label created' dates. " +
+  "On a signed invoice use the date written by the signature or a 'Received' date; if only the invoice date is printed, use it and say so in evidence. " +
+  "If the year is missing, use the most recent such date on or before today. If no delivery date is visible, set found to false and leave the date empty. Never guess.";
+
+function fileBlockFor(mime, data) {
+  mime = String(mime || "").toLowerCase();
+  if (mime === "application/pdf") return { type: "document", source: { type: "base64", media_type: "application/pdf", data: data } };
+  if (["image/jpeg", "image/png", "image/webp", "image/gif"].indexOf(mime) >= 0) return { type: "image", source: { type: "base64", media_type: mime, data: data } };
+  return null;
+}
+
+// Sends one request to Claude with a JSON schema; returns { ok, data } or { error }.
+function askClaudeJson(system, content, schema, maxTokens) {
+  const props = PropertiesService.getScriptProperties();
+  const key = props.getProperty("ANTHROPIC_API_KEY");
+  if (!key) return { error: "invoice_reader_not_configured" };
+  const model = props.getProperty("INVOICE_MODEL") || INVOICE_MODEL_DEFAULT;
+  const res = UrlFetchApp.fetch("https://api.anthropic.com/v1/messages", {
+    method: "post",
+    contentType: "application/json",
+    headers: { "x-api-key": key, "anthropic-version": ANTHROPIC_VERSION },
+    payload: JSON.stringify({ model: model, max_tokens: maxTokens || 1000, system: system, messages: [{ role: "user", content: content }], output_config: { format: { type: "json_schema", schema: schema } } }),
+    muteHttpExceptions: true
+  });
+  const status = res.getResponseCode();
+  let json;
+  try { json = JSON.parse(res.getContentText()); } catch (err) { json = {}; }
+  if (status !== 200) return { error: "invoice_reader_failed: " + (json && json.error && json.error.message ? json.error.message : "HTTP " + status) };
+  if (json.stop_reason === "refusal") return { error: "invoice_reader_failed: the picture couldn't be read" };
+  const textBlock = (json.content || []).find(b => b.type === "text");
+  if (!textBlock) return { error: "invoice_reader_failed: empty answer" };
+  try { return { ok: true, data: JSON.parse(textBlock.text) }; } catch (err) { return { error: "invoice_reader_failed: unreadable answer" }; }
+}
+
+// A read date only counts if it's a real date, not in the future, and within the last 400 days.
+function checkedDeliveryDate(read, today) {
+  const s = String(read || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return "";
+  const d = new Date(s + "T12:00:00Z"), t = new Date(today + "T12:00:00Z");
+  if (isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s) return "";
+  const days = (t - d) / 864e5;
+  return days >= 0 && days <= 400 ? s : "";
+}
+
+function readDeliveryDate(p) {
+  const data = String(p.data || "");
+  if (!data) return { error: "invoice_missing_file" };
+  if (data.length > MAX_INVOICE_BASE64) return { error: "invoice_too_large" };
+  const block = fileBlockFor(p.mime, data);
+  if (!block) return { error: "invoice_unsupported_type" };
+  const today = Utilities.formatDate(new Date(), "America/Vancouver", "yyyy-MM-dd");
+  const hint = "Today is " + today + "." + (p.customer ? " The order is for " + String(p.customer).slice(0, 80) + "." : "") + " When was it delivered?";
+  const r = askClaudeJson(DELIVERY_SYSTEM, [block, { type: "text", text: hint }], DELIVERY_SCHEMA, 400);
+  if (r.error) return r;
+  const date = r.data && r.data.found ? checkedDeliveryDate(r.data.delivered_date, today) : "";
+  return { ok: true, date: date, evidence: date ? String(r.data.evidence || "").slice(0, 100) : "" };
+}
 
 // =====================================================================
 // Shopify orders from Gmail

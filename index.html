@@ -896,6 +896,12 @@
  .rm-secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
  .rm-cancel { background: transparent; color: var(--text); border: 0; text-decoration: underline; min-height: 44px; }
 
+ /* ===== Delivered date read from the picture (v1.28) ===== */
+ .dlv-hint { font-size: 16px; font-weight: 600; padding: 10px 12px; border-radius: 10px; background: var(--input); border-left: 5px solid var(--border); }
+ .dlv-hint.ok { border-left-color: var(--accent); }
+ .dlv-src { font-weight: 400; }
+ #dlvDate.dlv-filled { outline: 3px solid var(--accent); outline-offset: 1px; }
+
  /* ===== Donations (v1.26) ===== */
  .donation-hint { font-size: 16px; font-weight: 700; margin: 8px 2px 0; padding: 10px 12px; border-radius: 10px; border-left: 5px solid var(--accent); background: var(--input); }
  .ytd-donations { border-top: 5px solid var(--accent) !important; }
@@ -1230,7 +1236,7 @@ function updateDots() { document.querySelectorAll("#pinDots .dot").forEach((d, i
 document.addEventListener("keydown", e => { if (pinLocked) return; if (document.getElementById("pin-screen").style.display === "none") return; if (e.key >= "0" && e.key <= "9") pinKey(parseInt(e.key)); else if (e.key === "Backspace") pinDel(); });
 const $ = id => document.getElementById(id);
 // Bump these when you ship. CI checks ORDER_VERSION matches create-order.html.
-const APP_VERSION = "v1.27.0";
+const APP_VERSION = "v1.28.0";
 const ORDER_VERSION = "v1.14.1";
 $("footerVersion").textContent = APP_VERSION;
 const API = "https://script.google.com/macros/s/AKfycbyTeqbHXcfc1aOKpZd3dFzbjQrKcKjhF2UjEDa0jhIp8dz7IEYQY9ZtDVmuEGMY6Qr0/exec";
@@ -1338,6 +1344,7 @@ function applyData(json) {
  pricing = json.pricing || {};
  signedSupported = Array.isArray(json.features) && json.features.includes("signed");
  unpaySupported = Array.isArray(json.features) && json.features.includes("unpay");
+ readDateSupported = Array.isArray(json.features) && json.features.includes("readDate");
  orderInbox = Array.isArray(json.orderInbox) ? json.orderInbox : []; renderInbox();
  { const cb = $("checkOrdersBtn"); if (cb) cb.hidden = !(Array.isArray(json.features) && json.features.includes("inbox")); }
  cashWaveData = (json.cashWave || []).map(r => asText({ ...r }, ["notes"]));
@@ -2152,7 +2159,7 @@ function jumpToAddForm() {
 // A Sheet cell can hold a number where the app expects text (an order number typed as 2953 instead of #2953,
 // a description that's only digits, a TRUE/FALSE). Text methods like .toLowerCase() crash on numbers, so every
 // text column is turned into text as soon as data arrives.
-let signedSupported = false, unpaySupported = false, orderInbox = [];
+let signedSupported = false, unpaySupported = false, readDateSupported = false, orderInbox = [];
 const inboxChoice = {}; // order # -> "Wholesale" | "DTC", if changed on screen
 function renderInbox() {
  const box = $("orderInbox"); if (!box) return;
@@ -2333,23 +2340,48 @@ async function attachSigned(i, event) {
      <div class="rm-status">Attaching <b>${esc(file.name)}</b>. When was it delivered? For couriered orders, use the Delivered date in Shopify.</div>
      <label class="field-label" for="dlvDate">Delivered on</label>
      <input id="dlvDate" type="date" value="${esc(fmtDate(e.fulfilled) || today)}" max="${today}">
+     <div class="dlv-hint" id="dlvHint" aria-live="polite"${readDateSupported ? "" : " hidden"}>Reading the date from the picture…</div>
      <div class="rm-status">Payment is due <b>Net ${termsOf(e)}</b> from this date.</div>
      <div class="rm-actions"><button type="button" class="rm-primary" id="dlvSave">Save proof of delivery</button></div>
      <button type="button" class="rm-cancel" onclick="this.closest('.remind-overlay').remove()">Cancel</button></div>`;
    document.body.appendChild(ov);
+   // Prepare the file once: it's read for the date and then uploaded.
+   const preparing = prepareInvoiceFile(file);
+   preparing.catch(() => {});
+   const dateInput = ov.querySelector("#dlvDate"), hint = ov.querySelector("#dlvHint");
+   let touched = false, saving = false;
+   dateInput.addEventListener("input", () => { touched = true; });
+   if (readDateSupported) {
+     (async () => {
+       try {
+         const prepared = await preparing;
+         const res = await post({ action: "readDeliveryDate", data: prepared.data, mime: prepared.mime, customer: e.customer || "" }, { timeout: 60000, retries: 0 });
+         if (!ov.isConnected) return;
+         if (res.date) {
+           if (!touched) { dateInput.value = res.date; dateInput.classList.add("dlv-filled"); }
+           hint.innerHTML = `Read from the picture: <b>${esc(shortDate(res.date))}</b>${res.evidence ? ` <span class="dlv-src">(${esc(res.evidence)})</span>` : ""}. Check it, then save.`;
+           hint.classList.add("ok");
+         } else {
+           hint.textContent = "Couldn't find a delivered date in the picture. Please set it.";
+         }
+       } catch (err) {
+         if (ov.isConnected) hint.textContent = "Couldn't read the picture. Please set the date.";
+       } finally { if (!saving) updateSyncStatus("idle"); }
+     })();
+   }
    ov.querySelector("#dlvSave").onclick = async () => {
-     const when = ov.querySelector("#dlvDate").value || today;
-     ov.querySelector("#dlvSave").disabled = true;
+     const when = dateInput.value || today;
+     saving = true; ov.querySelector("#dlvSave").disabled = true;
      try {
        showToast("Uploading…");
-       const prepared = await prepareInvoiceFile(file);
+       const prepared = await preparing;
        const ext = prepared.mime === "application/pdf" ? "pdf" : "jpg";
        const who = String(e.customer || "order").replace(/[^\w-]+/g, "_").slice(0, 30);
        await post({ action: "receipt", slot: "signed", type: "income", row: e.row, match: matchFor(e), data: prepared.data, mime: prepared.mime, filename: `delivered_${when}_${who}.${ext}`, shipDate: when, setShipDate: true }, { timeout: 45000 });
        ov.remove();
        showToast(`✓ Proof of delivery saved · Delivered ${shortDate(when)}`);
        delayedFetchData();
-     } catch (err) { ov.querySelector("#dlvSave").disabled = false; showToast(friendlyError(err)); }
+     } catch (err) { saving = false; ov.querySelector("#dlvSave").disabled = false; showToast(friendlyError(err)); }
    };
  };
  inp.click();
